@@ -1,4 +1,3 @@
 config.js
-ai-token.txt
-ai-url.txt
+ai-config.json*
 __pycache__/

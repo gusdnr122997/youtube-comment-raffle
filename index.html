@@ -239,6 +239,19 @@
         </div>
         <div class="msg">저장한 키는 이 브라우저에만 보관됩니다. 같은 폴더의 config.js에 키를 넣어 두면 입력하지 않아도 됩니다.</div>
       </details>
+      <details id="aiBox" style="margin-top:10px">
+        <summary style="color:var(--muted); font-size:13px; cursor:pointer">⚙ AI 서버 <span id="aiState"></span></summary>
+        <label class="field" for="aiUrl">엔드포인트 주소 <small>(OpenAI 호환: vLLM, Ollama 등)</small></label>
+        <input id="aiUrl" type="text" placeholder="http://주소:포트/v1" autocomplete="off" spellcheck="false" />
+        <label class="field" for="aiModel">모델 <small>(비우면 자동 선택)</small></label>
+        <input id="aiModel" type="text" autocomplete="off" spellcheck="false" />
+        <label class="field" for="aiKey">API 키 <small>(필요 없는 서버면 비움)</small></label>
+        <div class="row">
+          <input id="aiKey" type="password" autocomplete="new-password" />
+          <button id="aiSave">연결 확인 후 저장</button>
+        </div>
+        <div class="msg" id="aiCfgMsg">키는 이 PC의 ai-config.json에만 저장되고, 브라우저에는 남지 않습니다.</div>
+      </details>
     </div>
 
     <div class="card" id="condCard">
@@ -696,7 +709,7 @@
   }
 
   // ---------- 영상 내용 검사 ----------
-  // 1) 규칙·숫자 검사(즉시)  2) AI 대조(로컬 서버 server.py 가 토큰을 붙여 중계)  3) 사람이 뒤집은 판정이 항상 우선
+  // 1) 규칙·숫자 검사(즉시)  2) AI 대조(로컬 서버 server.py 가 API 키를 붙여 중계)  3) 사람이 뒤집은 판정이 항상 우선
   const verdictKey = () => `yt-raffle-ai:${state.video.id}`;
   const PROMPT_VER = "2";
   const AI_WORKERS = 8;
@@ -774,7 +787,7 @@
     const res = await fetch("ai/chat", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: "model", temperature: attempt * 0.2, repetition_penalty: attempt ? 1.1 : 1, max_tokens: think ? 4000 : 500,
+        temperature: attempt * 0.2, repetition_penalty: attempt ? 1.1 : 1, max_tokens: think ? 4000 : 500,
         chat_template_kwargs: { enable_thinking: think },
         response_format: { type: "json_schema", json_schema: { name: "result", schema } },
         messages: [{ role: "system", content: system }, { role: "user", content: user }],
@@ -873,7 +886,7 @@ ${data}
     if (aiRun) renderAiProgress();
     else {
       const left = pendingAI().length;
-      $("aiMsg").textContent = (!aiReady ? "AI 검사는 실행 파일(run-…)로 열고 AI 서버 주소와 토큰을 설정해야 쓸 수 있습니다. 규칙·숫자 검사는 적용됩니다."
+      $("aiMsg").textContent = (!aiReady ? "AI 검사는 실행 파일(run-…)로 열고 ⚙ AI 서버를 설정해야 쓸 수 있습니다. 규칙·숫자 검사는 적용됩니다."
         : left ? `AI 검사 전 댓글 ${left.toLocaleString()}개` : "✅ 모든 댓글을 검사했습니다.") + aiNote;
     }
     if ($("screenModal").classList.contains("show")) renderScreenModal();
@@ -1453,10 +1466,37 @@ ${data}
   // 실행 파일로 열었을 때만 로컬 서버가 있음. 주기적으로 확인해 서버가 앱보다 먼저 꺼지지 않게 한다
   async function checkAI() {
     if (!location.protocol.startsWith("http")) return;
-    let ok = false;
-    try { ok = !!(await (await fetch("ai/status")).json()).ai; } catch (e) {}
-    if (ok !== aiReady) { aiReady = ok; renderScreen(); }
+    let st = {};
+    try { st = await (await fetch("ai/status")).json(); } catch (e) {}
+    setAI(st);
   }
+  function setAI(st) {
+    const changed = !!st.ai !== aiReady;
+    aiReady = !!st.ai;
+    $("aiState").textContent = aiReady ? `· ${st.model}` : "· 설정 안 됨";
+    $("aiKey").placeholder = st.hasKey ? "저장됨 (바꿀 때만 입력)" : "없음";
+    if (changed) renderScreen();
+    if (aiReady && !$("aiUrl").value) { $("aiUrl").value = st.url; $("aiModel").value = st.model; }
+  }
+  $("aiSave").onclick = async () => {
+    const msg = (text, err) => { $("aiCfgMsg").className = err ? "msg err" : "msg"; $("aiCfgMsg").textContent = text; };
+    if (!location.protocol.startsWith("http")) return msg("실행 파일(run-…)로 열어야 설정할 수 있습니다.", true);
+    if (aiRun) return msg("AI 검사가 끝난 뒤에 바꿔 주세요.", true);
+    $("aiSave").disabled = true;
+    msg("연결을 확인하는 중…");
+    try {
+      const res = await fetch("ai/config", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: $("aiUrl").value, model: $("aiModel").value, key: $("aiKey").value }),
+      });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.error);
+      $("aiKey").value = ""; $("aiUrl").value = d.url; $("aiModel").value = d.model;
+      setAI(d);
+      msg(d.ai ? `✅ 연결되었습니다. 모델: ${d.model}` : "AI 서버 설정을 지웠습니다.");
+    } catch (e) { msg(e instanceof TypeError ? "로컬 서버가 꺼져 있습니다. 실행 파일로 다시 열어 주세요." : e.message, true); }
+    $("aiSave").disabled = false;
+  };
   checkAI();
   setInterval(checkAI, 60000);
   $("winCount").addEventListener("input", () => {
