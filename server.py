@@ -30,7 +30,7 @@ CONFIG = os.path.join(ROOT, "ai-config.json")
 FIELDS = ("url", "model", "key", "profile")
 DEFAULT_PATH = {"generativelanguage.googleapis.com": "/v1beta/openai"}   # 나머지는 /v1
 IDLE_EXIT = 15 * 60          # 앱 창이 닫혀 이 시간 동안 요청이 없으면 스스로 종료
-MAX_BODY = 512 * 1024
+MAX_BODY = 8 * 1024 * 1024   # 영상 화면 여러 장 포함
 STATIC = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/index.html": ("index.html", "text/html; charset=utf-8"),
@@ -141,9 +141,14 @@ def build_body(cfg, q):
     """
     think, attempt = bool(q.get("think")), int(q.get("attempt") or 0)
     vllm = cfg["profile"] == "vllm"
+    user = q["user"]
+    if q.get("images"):   # 시각과 화면을 번갈아 붙인다
+        user = [{"type": "text", "text": user}]
+        for x in q["images"]:
+            user += [{"type": "text", "text": x["label"]}, {"type": "image_url", "image_url": {"url": x["data"]}}]
     body = {
         "model": cfg["model"],
-        "messages": [{"role": "system", "content": q["system"]}, {"role": "user", "content": q["user"]}],
+        "messages": [{"role": "system", "content": q["system"]}, {"role": "user", "content": user}],
         "response_format": {"type": "json_schema", "json_schema": {
             "name": "result", "strict": True, "schema": q["schema"] if vllm else strip_lengths(q["schema"])}},
     }
@@ -157,8 +162,15 @@ def build_body(cfg, q):
     return body
 
 
+def valid_images(images):
+    return isinstance(images, list) and len(images) <= 30 and all(
+        isinstance(x, dict) and isinstance(x.get("label"), str) and isinstance(x.get("data"), str)
+        and x["data"].startswith("data:image/jpeg;base64,") for x in images)
+
+
 def chat(cfg, q, **kw):
-    if not (isinstance(q.get("system"), str) and isinstance(q.get("user"), str) and isinstance(q.get("schema"), dict)):
+    if not (isinstance(q.get("system"), str) and isinstance(q.get("user"), str) and isinstance(q.get("schema"), dict)
+            and valid_images(q.get("images") or [])):
         raise AIError("요청 형식이 잘못되었습니다.")
     d = call_ai(cfg, "/chat/completions", build_body(cfg, q), **kw)
     try:
