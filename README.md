@@ -49,7 +49,8 @@ Google Cloud Console에서 키의 API 제한사항을 "YouTube Data API v3"만 �
 - **영상 정답지 편집**: 제목·설명란·타임라인은 자동으로 채워집니다. 영상 내용을 직접 써넣거나, 영상 파일(mp4)을 고르면 AI가 화면을 보고 장면 초안을 만듭니다. 고친 뒤 저장해야 검사에 반영됩니다
 - 영상 파일은 선택입니다. 파일은 저장하지 않고 캡처한 화면만 AI 서버로 보냅니다. 이미지를 볼 수 있는 모델이 필요하고, 소리는 분석하지 않습니다
 - `video-facts.example.js`를 `video-facts.js`로 복사해 영상 ID별로 적어 둘 수도 있습니다. 참가자가 기준을 보지 못하도록 `video-facts.js`는 git에 올라가지 않습니다
-- 정답지를 고치면 이전 AI 판정은 버려지므로 다시 검사해야 합니다
+- AI 판정 기준은 `prompts.js`에서 고칩니다. 고치고 새로고침하면 적용됩니다
+- 정답지나 판정 지시문을 고치면 이전 AI 판정은 버려지므로 다시 검사해야 합니다
 - 댓글을 검사할 때 AI 서버로는 정답지와 댓글 본문만 보냅니다. 닉네임과 채널 ID는 보내지 않습니다
 - `server.py`는 이 PC에서만 접속할 수 있고, 앱을 닫은 뒤 15분쯤 지나면 스스로 꺼집니다
 
@@ -75,7 +76,8 @@ Google Cloud Console에서 키의 API 제한사항을 "YouTube Data API v3"만 �
 
 ## 파일
 ```
-index.html          앱 전체 (HTML/CSS/JS 한 파일)
+index.html          앱 화면과 추첨 기능
+prompts.js          AI 지시문, 출력 형식, 캡처 간격 등 AI 설정
 video-facts.js      (선택) 영상별 정답지와 제외 규칙. video-facts.example.js 를 복사해서 사용
 server.py           로컬 서버: 앱 화면 제공, AI 서버 중계
 config.js           (선택) 기본 API 키

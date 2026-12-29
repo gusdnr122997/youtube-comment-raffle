@@ -35,6 +35,7 @@ STATIC = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/index.html": ("index.html", "text/html; charset=utf-8"),
     "/config.js": ("config.js", "text/javascript; charset=utf-8"),
+    "/prompts.js": ("prompts.js", "text/javascript; charset=utf-8"),
     "/video-facts.js": ("video-facts.js", "text/javascript; charset=utf-8"),
 }
 HOSTS = {"127.0.0.1:%d" % PORT, "localhost:%d" % PORT}
