@@ -305,7 +305,7 @@
           <label class="field">영상 내용 <small>(AI가 이 내용과 댓글을 대조합니다. 확실한 것만 적으세요)</small></label>
           <textarea id="facts" rows="10"></textarea>
           <label class="field">바로 제외할 표현 <small>(한 줄에 하나: 단어 + 단어 | 이유)</small></label>
-          <textarea id="rules" rows="3" placeholder="예: 번갈아 + 도쿄 | 도쿄 장면은 마지막에 한 번만 나옴"></textarea>
+          <textarea id="rules" rows="3" placeholder="예: 단어1 + 단어2 | 제외하는 이유"></textarea>
           <button id="factsReset" style="margin-top:6px; padding:4px 10px; font-size:12px">↺ 기본값으로</button>
         </details>
       </div>
@@ -721,7 +721,7 @@
   // ---------- 영상 내용 검사 ----------
   // 1) 규칙·숫자 검사(즉시)  2) AI 대조(로컬 서버 server.py 가 API 키를 붙여 중계)  3) 사람이 뒤집은 판정이 항상 우선
   const verdictKey = () => `yt-raffle-ai:${state.video.id}`;
-  const PROMPT_VER = "2";
+  const PROMPT_VER = "3";
   const AI_WORKERS = 8;
   let aiReady = false, aiRun = null, aiNote = "";
 
@@ -752,7 +752,7 @@
     for (const r of rules) if (r.words.every((w) => t.includes(w))) return { by: "규칙", claim: sentenceWith(text, r.words[0]), fact: r.why };
     const sec = state.video.seconds;
     if (!sec) return null;
-    // "60분이 금방 지나갔다"처럼 영상 전체 길이를 말하면서 실제보다 긴 경우
+    // "N분이 금방 지나갔다"처럼 영상 전체 길이를 말하면서 실제보다 긴 경우
     for (const m of text.matchAll(/(\d{1,3})\s*분\s*(?:이|을|도|짜리|넘는|내내)?\s*(?:영상|시간)?(?:이|을|도)?\s*(?:정말|진짜|그냥|너무)?\s*(?:금방|순삭|훌쩍|후딱|짜리|내내)/g)) {
       if (+m[1] * 60 > sec + 120) return { by: "숫자", claim: m[0], fact: `실제 영상 길이는 ${clock(sec)}` };
     }
@@ -824,7 +824,7 @@ verdict:
 - minor: 몇 초~몇십 초 차이의 시각 착오, 이름 혼동, 느슨한 표현처럼 영상을 본 사람도 할 수 있는 실수
 - unverifiable: 구체적인 장면을 말하지만 정답지에 없어 확인할 수 없음
 - ok: 정답지와 맞거나, 신청·인사·칭찬·개인 이야기만 있음
-"부산과 도쿄를 한 영상에서 같이 봤다", "A에 이어 B까지", "분위기가 달랐다"처럼 여러 장면을 함께 언급하는 말은 순서나 편집에 대한 주장이 아니므로 ok다.
+"두 장소를 한 영상에서 같이 봤다", "A에 이어 B까지", "분위기가 달랐다"처럼 여러 장면을 함께 언급하는 말은 순서나 편집에 대한 주장이 아니므로 ok다.
 댓글이 말하지 않은 내용을 짐작해서 문제 삼지 않는다. 정답지에 없다는 이유만으로 contradiction이나 minor를 고르지 않는다. 경품 이름과 번호, 구독자 수, 문체는 판정하지 않는다.
 claim: 문제가 되는 댓글 구절을 그대로 복사. fact: 그와 어긋나는 정답지 문장 하나를 그대로 복사. 해당 없으면 둘 다 빈 문자열. why: 둘이 왜 동시에 참일 수 없는지, 또는 왜 문제없는지 한 문장.`, user, JUDGE);
     const out = { claim: j.claim, fact: j.fact };
