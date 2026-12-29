@@ -241,15 +241,24 @@
       </details>
       <details id="aiBox" style="margin-top:10px">
         <summary style="color:var(--muted); font-size:13px; cursor:pointer">⚙ AI 서버 <span id="aiState"></span></summary>
-        <label class="field" for="aiUrl">엔드포인트 주소 <small>(OpenAI 호환: vLLM, Ollama 등)</small></label>
+        <label class="field" for="aiPreset">서비스</label>
+        <select id="aiPreset">
+          <option value="">직접 입력 (vLLM 등 OpenAI 호환 서버)</option>
+          <option value="https://api.openai.com/v1">OpenAI (GPT)</option>
+          <option value="https://api.anthropic.com/v1">Anthropic (Claude)</option>
+          <option value="https://generativelanguage.googleapis.com/v1beta/openai">Google (Gemini)</option>
+        </select>
+        <label class="field" for="aiUrl">엔드포인트 주소 <small>(OpenAI 호환)</small></label>
         <input id="aiUrl" type="text" placeholder="http://주소:포트/v1" autocomplete="off" spellcheck="false" />
-        <label class="field" for="aiModel">모델 <small>(비우면 자동 선택)</small></label>
-        <input id="aiModel" type="text" autocomplete="off" spellcheck="false" />
+        <label class="field" for="aiModel">모델 <small>(비우고 저장하면 목록을 불러옵니다)</small></label>
+        <input id="aiModel" type="text" list="aiModels" autocomplete="off" spellcheck="false" />
+        <datalist id="aiModels"></datalist>
         <label class="field" for="aiKey">API 키 <small>(필요 없는 서버면 비움)</small></label>
         <div class="row">
           <input id="aiKey" type="password" autocomplete="new-password" />
           <button id="aiSave">연결 확인 후 저장</button>
         </div>
+        <div class="msg">외부 서비스를 쓰면 댓글 본문과 영상 정답지가 그 회사로 전송되고, 댓글 수만큼 API 요금이 나옵니다.</div>
         <div class="msg" id="aiCfgMsg">키는 이 PC의 ai-config.json에만 저장되고, 브라우저에는 남지 않습니다.</div>
       </details>
     </div>
@@ -786,16 +795,16 @@
     if (attempt) system += "\n줄바꿈과 들여쓰기 없이 한 줄짜리 JSON으로만 답한다.";
     const res = await fetch("ai/chat", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        temperature: attempt * 0.2, repetition_penalty: attempt ? 1.1 : 1, max_tokens: think ? 4000 : 500,
-        chat_template_kwargs: { enable_thinking: think },
-        response_format: { type: "json_schema", json_schema: { name: "result", schema } },
-        messages: [{ role: "system", content: system }, { role: "user", content: user }],
-      }),
+      body: JSON.stringify({ system, user, schema, think, attempt }),   // 서버별 요청 형식은 server.py 가 맞춘다
     });
     const d = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error((typeof d.error === "string" && d.error) || `AI 오류 (${res.status})`);
-    return JSON.parse(d.choices[0].message.content);
+    const out = JSON.parse((d.content || "").replace(/^\s*```(?:json)?|```\s*$/g, ""));
+    // 형식을 강제하지 못하는 서버도 있으므로 직접 확인. 어긋나면 다시 시도
+    for (const [k, p] of Object.entries(schema.properties)) {
+      if (typeof (out || {})[k] !== p.type || (p.enum && !p.enum.includes(out[k]))) throw new SyntaxError("schema");
+    }
+    return out;
   }
   const str = (n) => ({ type: "string", maxLength: n });
   const obj = (properties) => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
@@ -1476,22 +1485,29 @@ ${data}
     $("aiState").textContent = aiReady ? `· ${st.model}` : "· 설정 안 됨";
     $("aiKey").placeholder = st.hasKey ? "저장됨 (바꿀 때만 입력)" : "없음";
     if (changed) renderScreen();
-    if (aiReady && !$("aiUrl").value) { $("aiUrl").value = st.url; $("aiModel").value = st.model; }
+    if (aiReady && !$("aiUrl").value) { $("aiUrl").value = st.url; $("aiModel").value = st.model; syncPreset(); }
   }
+  const syncPreset = () => {
+    const sel = $("aiPreset"), url = $("aiUrl").value.trim().replace(/\/+$/, "");
+    sel.value = [...sel.options].some((o) => o.value === url) ? url : "";
+  };
+  $("aiPreset").onchange = () => { $("aiUrl").value = $("aiPreset").value; $("aiModel").value = ""; $("aiKey").value = ""; $("aiModels").innerHTML = ""; };
+  $("aiUrl").addEventListener("input", syncPreset);
   $("aiSave").onclick = async () => {
     const msg = (text, err) => { $("aiCfgMsg").className = err ? "msg err" : "msg"; $("aiCfgMsg").textContent = text; };
     if (!location.protocol.startsWith("http")) return msg("실행 파일(run-…)로 열어야 설정할 수 있습니다.", true);
     if (aiRun) return msg("AI 검사가 끝난 뒤에 바꿔 주세요.", true);
     $("aiSave").disabled = true;
-    msg("연결을 확인하는 중…");
+    msg("실제로 호출해 확인하는 중…");
     try {
       const res = await fetch("ai/config", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url: $("aiUrl").value, model: $("aiModel").value, key: $("aiKey").value }),
       });
       const d = await res.json();
+      if (d.models && d.models.length) $("aiModels").innerHTML = d.models.map((m) => `<option value="${esc(m)}"></option>`).join("");
       if (!res.ok) throw new Error(d.error);
-      $("aiKey").value = ""; $("aiUrl").value = d.url; $("aiModel").value = d.model;
+      $("aiKey").value = ""; $("aiUrl").value = d.url; $("aiModel").value = d.model; syncPreset();
       setAI(d);
       msg(d.ai ? `✅ 연결되었습니다. 모델: ${d.model}` : "AI 서버 설정을 지웠습니다.");
     } catch (e) { msg(e instanceof TypeError ? "로컬 서버가 꺼져 있습니다. 실행 파일로 다시 열어 주세요." : e.message, true); }

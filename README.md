@@ -28,16 +28,18 @@ Google Cloud Console에서 키의 API 제한사항을 "YouTube Data API v3"만 �
 기본 할당량은 하루 10,000 units이고, 댓글 100개를 불러올 때마다 1 unit이 듭니다.
 
 ## AI 서버 설정 (AI 검사를 쓸 때만)
-앱의 **⚙ AI 서버**에 입력하고 `연결 확인 후 저장`을 누릅니다. OpenAI 호환 API면 됩니다(vLLM, Ollama 등).
+앱의 **⚙ AI 서버**에서 서비스를 고르고 API 키를 넣은 뒤 `연결 확인 후 저장`을 누릅니다. 모델을 비우면 고를 수 있는 목록을 불러옵니다.
 
-| 항목 | 예시 |
+| 서비스 | 엔드포인트 주소 |
 |---|---|
-| 엔드포인트 주소 | `http://주소:포트/v1` |
-| 모델 | 비우면 자동 선택. 모델이 여러 개인 서버는 직접 입력 |
-| API 키 | 필요 없는 서버면 비움 |
+| vLLM 등 직접 운영하는 서버 | `http://주소:포트/v1` |
+| OpenAI (GPT) | `https://api.openai.com/v1` |
+| Anthropic (Claude) | `https://api.anthropic.com/v1` |
+| Google (Gemini) | `https://generativelanguage.googleapis.com/v1beta/openai` |
 
-설정은 이 폴더의 `ai-config.json`에 저장되고 git에는 올라가지 않습니다. 키는 `server.py`만 읽으며 브라우저로 다시 보내지 않습니다.
-vLLM에서 시험했습니다. 다른 서버는 JSON 스키마 응답(`response_format`)을 지원해야 합니다.
+- 그 밖의 서버도 OpenAI 호환 API이고 JSON 스키마 응답(`response_format`)을 지원하면 됩니다. 저장할 때 실제로 한 번 호출해서 확인합니다
+- 외부 서비스를 쓰면 댓글 본문과 영상 정답지가 그 회사로 전송되고 API 요금이 나옵니다. 댓글 하나에 1~2번 호출합니다
+- 설정은 이 폴더의 `ai-config.json`에 저장되고 git에는 올라가지 않습니다. 키는 `server.py`만 읽으며 브라우저로 다시 보내지 않습니다
 
 ## 영상 내용 검사 (안 맞는 댓글 자동 제외)
 1. **규칙·숫자 검사** (바로 적용): `번갈아 + 도쿄 | 이유` 같은 규칙, 실제보다 긴 영상 길이, 영상 길이를 넘는 타임스탬프

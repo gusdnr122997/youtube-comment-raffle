@@ -2,7 +2,7 @@
 """유튜브 댓글 추첨기 로컬 서버 (Python 표준 라이브러리만 사용).
 
 - 이 PC(127.0.0.1)에서만 접속할 수 있고, 앱 화면과 AI 서버 중계만 한다.
-- AI 서버는 OpenAI 호환 API(vLLM, Ollama, OpenAI 등)면 된다. 설정은 앱의 "⚙ AI 서버"에서 하고 ai-config.json 에 저장한다.
+- AI 서버는 OpenAI 호환 API(vLLM, OpenAI, Claude, Gemini 등)면 된다. 설정은 앱의 "⚙ AI 서버"에서 하고 ai-config.json 에 저장한다.
 - API 키는 여기서만 읽어서 붙인다. 브라우저로는 다시 보내지 않는다.
 
   python3 server.py            서버 실행
@@ -10,6 +10,7 @@
 """
 import json
 import os
+import random
 import re
 import subprocess
 import sys
@@ -23,7 +24,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PORT = int(os.environ.get("RAFFLE_PORT", "8765"))
 CONFIG = os.path.join(ROOT, "ai-config.json")
-VLLM_ONLY = ("chat_template_kwargs", "repetition_penalty")
+FIELDS = ("url", "model", "key", "profile")
+DEFAULT_PATH = {"generativelanguage.googleapis.com": "/v1beta/openai"}   # 나머지는 /v1
 IDLE_EXIT = 15 * 60          # 앱 창이 닫혀 이 시간 동안 요청이 없으면 스스로 종료
 MAX_BODY = 512 * 1024
 STATIC = {
@@ -37,9 +39,10 @@ last_seen = time.monotonic()
 
 
 class AIError(Exception):
-    def __init__(self, message, code=0):
+    def __init__(self, message, code=0, models=()):
         super().__init__(message)
         self.code = code
+        self.models = list(models)
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -55,9 +58,9 @@ def load_config():
     try:
         with open(CONFIG, encoding="utf-8-sig") as f:
             d = json.load(f)
-        return {k: str(d.get(k) or "") for k in ("url", "model", "key")}
+        return {k: str(d.get(k) or "") for k in FIELDS}
     except (OSError, ValueError, AttributeError):
-        return {"url": "", "model": "", "key": ""}
+        return dict.fromkeys(FIELDS, "")
 
 
 def save_config(cfg):
@@ -74,66 +77,144 @@ def normalize_url(url):
     p = urllib.parse.urlsplit(url)
     if p.scheme not in ("http", "https") or not p.hostname or p.username or p.query or p.fragment:
         raise AIError("주소는 http://주소:포트/v1 형태로 입력하세요.")
-    return url if p.path else url + "/v1"
+    return url if p.path else url + DEFAULT_PATH.get(p.hostname, "/v1")
 
 
-def call_ai(cfg, path, body=None, timeout=90):
-    headers = {"Content-Type": "application/json"}
+def error_detail(e, key):
+    """서버가 알려준 오류 이유를 짧게 (키가 섞여 있으면 가림)"""
+    try:
+        d = json.loads(e.read(20000))
+        d = d[0] if isinstance(d, list) else d
+        err = d.get("error", d)
+        text = str(err.get("message") or "") if isinstance(err, dict) else str(err)
+    except Exception:
+        return ""
+    return " ".join((text.replace(key, "***") if key else text).split())[:200]
+
+
+def call_ai(cfg, path, body=None, timeout=180, retries=4):
+    headers = {"Content-Type": "application/json", "User-Agent": "comment-raffle"}
     if cfg["key"]:
         headers["Authorization"] = "Bearer " + cfg["key"]
     data = None if body is None else json.dumps(body).encode("utf-8")
+    for attempt in range(retries + 1):
+        try:
+            req = urllib.request.Request(cfg["url"] + path, data=data, headers=headers)
+            with opener.open(req, timeout=timeout) as res:
+                return json.loads(res.read())
+        except urllib.error.HTTPError as e:
+            if e.code in (429, 502, 503, 529) and attempt < retries:   # 사용량 제한·과부하는 기다렸다 다시
+                try:
+                    wait = float(e.headers.get("Retry-After") or "")
+                except ValueError:
+                    wait = 2 ** (attempt + 1)
+                if wait <= 60:
+                    time.sleep(max(1, wait) + random.random())
+                    continue
+            detail = error_detail(e, cfg["key"])
+            if e.code in (401, 403) or "api key" in detail.lower():
+                raise AIError("API 키가 거부되었습니다.", 401)
+            if e.code == 429:
+                raise AIError("AI 서버 사용량 한도를 넘었습니다. " + detail, 429)
+            raise AIError("AI 서버 오류 (%d) %s" % (e.code, detail), e.code)
+        except ValueError:
+            raise AIError("OpenAI 호환 응답이 아닙니다. 주소를 확인하세요.")
+        except Exception:
+            raise AIError("AI 서버에 연결하지 못했습니다.")
+
+
+def strip_lengths(schema):
+    """글자 수 제한은 지원하지 않는 서버가 있어 뺀다"""
+    if isinstance(schema, dict):
+        return {k: strip_lengths(v) for k, v in schema.items() if k != "maxLength"}
+    return schema
+
+
+def build_body(cfg, q):
+    """서버 종류(profile)에 맞는 요청 만들기
+    vllm      추론 켜기/끄기, 반복 억제 등 vLLM 옵션 사용
+    standard  최신 표준 항목만 (OpenAI, Claude, Gemini). temperature 는 거부하는 모델이 있어 보내지 않음
+    legacy    max_completion_tokens 를 모르는 서버
+    """
+    think, attempt = bool(q.get("think")), int(q.get("attempt") or 0)
+    vllm = cfg["profile"] == "vllm"
+    body = {
+        "model": cfg["model"],
+        "messages": [{"role": "system", "content": q["system"]}, {"role": "user", "content": q["user"]}],
+        "response_format": {"type": "json_schema", "json_schema": {
+            "name": "result", "strict": True, "schema": q["schema"] if vllm else strip_lengths(q["schema"])}},
+    }
+    if vllm:
+        body.update(temperature=attempt * 0.2, max_tokens=4000 if think else 500,
+                    repetition_penalty=1.1 if attempt else 1, chat_template_kwargs={"enable_thinking": think})
+    elif cfg["profile"] == "legacy":
+        body["max_tokens"] = 4000
+    else:
+        body["max_completion_tokens"] = 16000   # 추론 토큰까지 포함한 상한
+    return body
+
+
+def chat(cfg, q, **kw):
+    if not (isinstance(q.get("system"), str) and isinstance(q.get("user"), str) and isinstance(q.get("schema"), dict)):
+        raise AIError("요청 형식이 잘못되었습니다.")
+    d = call_ai(cfg, "/chat/completions", build_body(cfg, q), **kw)
     try:
-        req = urllib.request.Request(cfg["url"] + path, data=data, headers=headers)
-        with opener.open(req, timeout=timeout) as res:
-            return json.loads(res.read())
-    except urllib.error.HTTPError as e:
-        raise AIError("API 키가 거부되었습니다." if e.code in (401, 403) else "AI 서버 오류 (%d)" % e.code, e.code)
-    except ValueError:
+        content = d["choices"][0]["message"].get("content")
+    except (KeyError, IndexError, TypeError, AttributeError):
         raise AIError("OpenAI 호환 응답이 아닙니다. 주소를 확인하세요.")
-    except Exception:
-        raise AIError("AI 서버에 연결하지 못했습니다.")
-
-
-def chat(cfg, body):
-    body["model"] = cfg["model"]
-    try:
-        return call_ai(cfg, "/chat/completions", body)
-    except AIError as e:
-        # vLLM 전용 옵션을 모르는 서버면 표준 항목만으로 다시 시도
-        extras = [k for k in VLLM_ONLY if k in body]
-        if e.code not in (400, 422) or not extras:
-            raise
-        return call_ai(cfg, "/chat/completions", {k: v for k, v in body.items() if k not in extras})
+    return content if isinstance(content, str) else ""
 
 
 def configure(new):
-    """앱에서 받은 설정을 확인하고 저장. 키를 비우면 같은 주소일 때만 기존 키를 유지"""
+    """앱에서 받은 설정으로 실제 호출까지 해 보고, 되면 저장. 키를 비우면 같은 주소일 때만 기존 키를 유지"""
     if not all(isinstance(new.get(k, ""), str) for k in ("url", "model", "key")):
         raise AIError("설정 형식이 잘못되었습니다.")
     old = load_config()
     if not new.get("url", "").strip():
-        save_config({"url": "", "model": "", "key": ""})
+        save_config(dict.fromkeys(FIELDS, ""))
         return
-    cfg = {"url": normalize_url(new["url"]), "model": new.get("model", "").strip(), "key": new.get("key", "").strip()}
+    cfg = {"url": normalize_url(new["url"]), "model": new.get("model", "").strip(),
+           "key": new.get("key", "").strip(), "profile": "standard"}
     if not cfg["key"] and cfg["url"] == old["url"]:
         cfg["key"] = old["key"]
     if not re.fullmatch(r"[\x21-\x7e]*", cfg["key"]):
         raise AIError("API 키에 쓸 수 없는 문자가 있습니다.")
+    models = []
     try:
-        found = call_ai(cfg, "/models", timeout=15)
-        ids = [m["id"] for m in found["data"]]
+        host = urllib.parse.urlsplit(cfg["url"]).hostname
+        found = call_ai(cfg, "/models" + ("?limit=1000" if host == "api.anthropic.com" else ""), timeout=20, retries=1)
+        models = [m for m in found["data"] if isinstance(m["id"], str)]
     except AIError as e:
         if e.code != 404 or not cfg["model"]:   # 모델 목록이 없는 서버는 모델 이름을 직접 적으면 허용
             raise
-        ids = [cfg["model"]]
     except (KeyError, TypeError):
         raise AIError("OpenAI 호환 응답이 아닙니다. 주소를 확인하세요.")
+    ids = [re.sub(r"^models/", "", m["id"]) for m in models]
+    if any(m.get("owned_by") == "vllm" for m in models):
+        cfg["profile"] = "vllm"
     if not cfg["model"]:
         if len(ids) != 1:
-            raise AIError("모델 이름을 입력하세요: " + ", ".join(ids[:10]))
+            raise AIError("키가 확인되었습니다. 모델 칸에서 모델을 골라 다시 저장하세요. (%d개)" % len(ids), models=ids)
         cfg["model"] = ids[0]
-    elif cfg["model"] not in ids:
-        raise AIError("없는 모델입니다. 사용 가능: " + ", ".join(ids[:10]))
+    probe = {"system": "JSON으로만 답한다.", "user": "ok를 true로 답해라.", "schema": {
+        "type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"], "additionalProperties": False}}
+    profiles = [cfg["profile"]] + (["legacy"] if cfg["profile"] == "standard" else [])
+    for i, cfg["profile"] in enumerate(profiles):
+        try:
+            content = chat(cfg, probe, timeout=90, retries=1)
+            break
+        except AIError as e:
+            if e.code in (400, 422) and i + 1 < len(profiles):
+                first = e
+                continue
+            if i:       # 두 방식 모두 실패하면 표준 방식의 오류가 더 유용
+                e = first
+            raise AIError("모델 '%s' 호출 실패: %s" % (cfg["model"], e), models=ids)
+    try:
+        if not isinstance(json.loads(content)["ok"], bool):
+            raise ValueError
+    except (ValueError, KeyError, TypeError):
+        raise AIError("이 모델은 JSON 형식 응답(구조화된 출력)을 지원하지 않습니다. 다른 모델을 고르세요.", models=ids)
     save_config(cfg)
 
 
@@ -211,9 +292,10 @@ class Handler(BaseHTTPRequestHandler):
             cfg = load_config()
             if not cfg["url"]:
                 raise AIError("AI 서버가 설정되지 않았습니다.")
-            self.reply(200, chat(cfg, body))
+            cfg["profile"] = cfg["profile"] or "vllm"
+            self.reply(200, {"content": chat(cfg, body)})
         except AIError as e:
-            self.reply(502, {"error": str(e)})
+            self.reply(502, {"error": str(e), "models": e.models})
 
 
 def running():
