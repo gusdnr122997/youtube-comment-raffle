@@ -1,0 +1,1262 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>유튜브 댓글 추첨기</title>
+<style>
+  :root {
+    --bg: #0f0f12;
+    --panel: #1a1a20;
+    --panel-2: #23232b;
+    --line: #30303a;
+    --text: #f1f1f4;
+    --muted: #9a9aa6;
+    --accent: #ff3b3b;
+    --accent-2: #ffb020;
+    --ok: #3ccf91;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", "Segoe UI", sans-serif;
+    font-size: 15px; line-height: 1.5;
+  }
+  header { padding: 22px 24px 8px; max-width: 1280px; margin: 0 auto; display: flex; align-items: center; gap: 12px; }
+  header .logo { width: 34px; height: 24px; background: var(--accent); border-radius: 7px; position: relative; flex: none; }
+  header .logo::after { content: ""; position: absolute; left: 13px; top: 6px; border-left: 11px solid #fff; border-top: 6px solid transparent; border-bottom: 6px solid transparent; }
+  header h1 { font-size: 21px; margin: 0; letter-spacing: -0.3px; }
+  main { max-width: 1280px; margin: 0 auto; padding: 12px 24px 48px; display: grid; grid-template-columns: 400px 1fr; gap: 20px; }
+  @media (max-width: 960px) { main { grid-template-columns: 1fr; padding: 12px 16px 40px; } header { padding: 18px 16px 4px; } }
+
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; }
+  .card + .card { margin-top: 16px; }
+  .card h2 { font-size: 14px; color: var(--muted); font-weight: 600; margin: 0 0 12px; text-transform: uppercase; letter-spacing: 0.6px; }
+
+  label.field { display: block; font-size: 13px; color: var(--muted); margin: 12px 0 6px; }
+  input[type=text], input[type=number], input[type=datetime-local], textarea, select {
+    width: 100%; background: var(--panel-2); border: 1px solid var(--line); color: var(--text);
+    border-radius: 10px; padding: 10px 12px; font: inherit; outline: none;
+  }
+  input:focus, textarea:focus, select:focus { border-color: var(--accent); }
+  textarea { resize: vertical; min-height: 44px; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .row > * { min-width: 0; }
+  .check { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; cursor: pointer; user-select: none; }
+  .check input { accent-color: var(--accent); width: 16px; height: 16px; }
+  .check small { color: var(--muted); }
+
+  button {
+    font: inherit; border: none; border-radius: 10px; padding: 10px 16px; cursor: pointer;
+    background: var(--panel-2); color: var(--text); border: 1px solid var(--line); white-space: nowrap;
+  }
+  button:hover:not(:disabled) { border-color: #4a4a58; }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  button.primary { background: var(--accent); border-color: var(--accent); font-weight: 700; }
+  button.primary:hover:not(:disabled) { filter: brightness(1.1); }
+  button.big { width: 100%; padding: 14px; font-size: 17px; margin-top: 14px; }
+
+  .seg { display: inline-flex; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 3px; }
+  .seg button { border: none; background: transparent; padding: 6px 12px; border-radius: 7px; color: var(--muted); }
+  .seg button.on { background: var(--accent); color: #fff; }
+
+  .video { display: flex; gap: 12px; margin-top: 14px; align-items: center; }
+  .video img { width: 120px; aspect-ratio: 16/9; object-fit: cover; border-radius: 8px; flex: none; background: var(--panel-2); }
+  .video .t { font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .video .c { color: var(--muted); font-size: 13px; }
+
+  .msg { margin-top: 10px; font-size: 13px; color: var(--muted); }
+  .msg.err { color: #ff6b6b; }
+  .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--muted); border-top-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -2px; margin-right: 6px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .funnel { display: grid; grid-template-columns: 1fr auto; gap: 4px 0; font-size: 14px; }
+  .funnel .n { padding-left: 12px; text-align: right; font-variant-numeric: tabular-nums; }
+  .funnel .minus { color: var(--muted); }
+  .funnel .final { font-weight: 800; font-size: 17px; border-top: 1px solid var(--line); padding-top: 6px; margin-top: 4px; }
+  .funnel .final.n { color: var(--ok); }
+
+  /* stage */
+  .stage { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 560px; position: relative; overflow: hidden; padding-top: 76px; }
+  .stage-top { position: absolute; top: 16px; left: 18px; right: 18px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .empty { color: var(--muted); text-align: center; }
+  .empty .big-emoji { font-size: 54px; margin-bottom: 8px; }
+
+  .wheel-wrap { position: relative; width: min(500px, 88vw); aspect-ratio: 1; margin-top: 58px; }
+  .pointer-name { position: absolute; bottom: calc(100% + 26px); left: 50%; transform: translateX(-50%); max-width: 110%;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 22px; font-weight: 800; color: var(--accent-2);
+    text-shadow: 0 2px 6px rgba(0,0,0,.6); pointer-events: none; }
+  .wheel-wrap canvas { width: 100%; height: 100%; display: block; }
+  .pointer { position: absolute; top: -6px; left: 50%; transform: translateX(-50%); width: 0; height: 0;
+    border-left: 16px solid transparent; border-right: 16px solid transparent; border-top: 30px solid var(--accent-2);
+    filter: drop-shadow(0 3px 4px rgba(0,0,0,.5)); z-index: 2; }
+  .hub { position: absolute; inset: 0; margin: auto; width: 16%; height: 16%; border-radius: 50%; background: var(--panel);
+    border: 4px solid var(--accent-2); display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 13px; color: var(--accent-2); }
+
+  .slot { margin-top: 20px; width: min(520px, 88vw); height: 240px; position: relative; overflow: hidden; border-radius: 16px;
+    background: linear-gradient(var(--panel-2), #15151b); border: 2px solid var(--line); }
+  .slot::before, .slot::after { content: ""; position: absolute; left: 0; right: 0; height: 80px; z-index: 2; pointer-events: none; }
+  .slot::before { top: 0; background: linear-gradient(var(--panel-2), transparent); }
+  .slot::after { bottom: 0; background: linear-gradient(transparent, #15151b); }
+  .slot .window { position: absolute; left: 10px; right: 10px; top: 80px; height: 80px; border: 2px solid var(--accent-2); border-radius: 12px; z-index: 3; pointer-events: none; box-shadow: 0 0 24px rgba(255,176,32,.25); }
+  .slot .reel { position: absolute; left: 0; right: 0; top: 0; will-change: transform; }
+  .slot .item { height: 80px; display: flex; align-items: center; justify-content: center; gap: 12px; font-size: 22px; font-weight: 700; padding: 0 20px; }
+  .slot .item img { width: 40px; height: 40px; border-radius: 50%; }
+  .slot .item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .controls { display: flex; gap: 10px; margin-top: 22px; flex-wrap: wrap; justify-content: center; }
+  .controls button.primary { padding: 14px 34px; font-size: 18px; }
+
+  /* lists */
+  .list { max-height: 420px; overflow: auto; margin-top: 10px; border-top: 1px solid var(--line); }
+  .cmt { display: flex; gap: 10px; padding: 10px 2px; border-bottom: 1px solid var(--line); }
+  .cmt img { width: 32px; height: 32px; border-radius: 50%; flex: none; background: var(--panel-2); }
+  .cmt .a { font-weight: 600; font-size: 13px; }
+  .cmt .a time { color: var(--muted); font-weight: 400; margin-left: 6px; }
+  .cmt .x { font-size: 14px; white-space: pre-wrap; word-break: break-word; }
+  .cmt mark { background: rgba(255,176,32,.3); color: inherit; border-radius: 3px; padding: 0 2px; }
+  .tag { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 6px; background: var(--panel-2); color: var(--muted); margin-left: 4px; }
+  .win-list .cmt { align-items: flex-start; }
+  .win-list .rank { width: 28px; height: 28px; border-radius: 50%; background: var(--accent-2); color: #111; font-weight: 800; display: flex; align-items: center; justify-content: center; flex: none; margin-top: 2px; }
+  .search { margin-top: 8px; }
+
+  /* winner modal */
+  .modal { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: none; align-items: center; justify-content: center; z-index: 50; padding: 16px; }
+  .modal.show { display: flex; }
+  .modal .box { background: var(--panel); border: 1px solid var(--line); border-radius: 20px; padding: 28px; width: min(460px, 100%); text-align: center;
+    animation: pop .45s cubic-bezier(.2,1.4,.4,1); }
+  @keyframes pop { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  .modal .box .lbl { color: var(--accent-2); font-weight: 800; letter-spacing: 1px; }
+  .modal .box img { width: 84px; height: 84px; border-radius: 50%; margin: 14px 0 8px; border: 3px solid var(--accent-2); }
+  .modal .box .name { font-size: 24px; font-weight: 800; word-break: break-all; }
+  .modal .box .text { margin: 12px 0 18px; padding: 12px; background: var(--panel-2); border-radius: 10px; text-align: left; white-space: pre-wrap; word-break: break-word; max-height: 160px; overflow: auto; font-size: 14px; }
+  /* 전체 참여자 팝업 */
+  .lbox { background: var(--panel); border: 1px solid var(--line); border-radius: 20px; width: min(1200px, 100%); height: min(88vh, 1000px);
+    display: flex; flex-direction: column; padding: 18px 20px; animation: pop .3s ease-out; }
+  .lhead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+  .lhead h3 { margin: 0; font-size: 19px; flex: 1; white-space: nowrap; }
+  .lhead h3 small { color: var(--muted); font-weight: 600; font-size: 14px; }
+  .lhead input { width: min(260px, 100%); }
+  .lbody { overflow: auto; flex: 1; padding-top: 6px; }
+  .lsec-h { display: flex; align-items: center; gap: 8px; margin: 14px 0 8px; font-weight: 700; }
+  .lsec-h small { color: var(--muted); font-weight: 500; }
+  .chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px; }
+  .pchip { display: flex; align-items: center; gap: 7px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 9px;
+    padding: 5px 9px 5px 5px; font-size: 14px; min-width: 0; }
+  .pchip img { width: 24px; height: 24px; border-radius: 50%; flex: none; }
+  .pchip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pchip.won { border-color: var(--accent-2); background: rgba(255,176,32,.12); }
+  .pchip.won span::before { content: "🏆 "; }
+  .pchip mark { background: rgba(255,176,32,.45); color: inherit; border-radius: 3px; }
+  #confetti { position: fixed; inset: 0; pointer-events: none; z-index: 60; }
+
+  /* 전체화면(발표) 모드: 추첨 무대만 크게 */
+  .stage-title, .stage-winners { display: none; }
+  body.presenting { overflow: hidden; }
+  body.presenting header, body.presenting main > section:first-child, body.presenting #winCard { display: none; }
+  body.presenting main { display: block; max-width: none; padding: 0; }
+  body.presenting .stage { min-height: 100vh; height: 100vh; border: none; border-radius: 0; padding: 72px 24px 16px;
+    background: radial-gradient(ellipse at center, #1f1f28 0%, var(--bg) 75%); }
+  /* 제목·탭·버튼은 줄어들지 않고, 남는 세로 공간은 룰렛이 차지 (작은 화면에서는 룰렛이 작아짐) */
+  body.presenting .stage > * { flex-shrink: 0; }
+  body.presenting .stage-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+    font-size: clamp(16px, 2.6vh, 28px); line-height: 1.3; font-weight: 800; text-align: center; max-width: min(1400px, 92vw);
+    text-wrap: balance; word-break: keep-all; margin: 6px 0 4px; }
+  body.presenting .wheel-wrap { flex: 1 1 0; min-height: 160px; width: auto; max-width: 90vw; max-height: 90vw; aspect-ratio: 1; margin-top: 70px; }
+  body.presenting .pointer-name { font-size: clamp(22px, 3.6vh, 40px); }
+  body.presenting .modal .box { zoom: 1.4; }
+  body.presenting .hub { font-size: clamp(13px, 2vh, 22px); }
+  body.presenting .slot { zoom: 1.6; margin-top: 12px; }
+  body.presenting .controls button.primary { padding: 16px 44px; font-size: 22px; }
+  body.presenting .stage-winners { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 12px; max-width: 90vw; max-height: 14vh; overflow: auto; }
+  .stage-winners .chip { background: var(--panel-2); border: 1px solid var(--accent-2); color: var(--text); border-radius: 999px; padding: 4px 12px 4px 4px;
+    display: inline-flex; align-items: center; gap: 6px; font-weight: 700; font-size: 15px; }
+  .stage-winners .chip b { background: var(--accent-2); color: #111; border-radius: 50%; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; }
+  .key-hint { display: none; }
+
+  /* 추첨 그룹 / 검토 */
+  .grp { display: grid; grid-template-columns: 10px 92px 1fr auto; gap: 6px; align-items: center; margin-top: 8px; }
+  .grp .dot { width: 10px; height: 10px; border-radius: 50%; }
+  .grp input { padding: 8px 10px; }
+  .grp button { padding: 6px 10px; }
+  .gbadge { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 6px; color: #111; margin-left: 4px; }
+  .cmt > div:not(.rank):not(.cmt-act) { flex: 1; min-width: 0; }
+  .cmt-act { flex: none; align-self: center; }
+  .cmt-act select, .cmt-act button { padding: 4px 6px; font-size: 12px; border-radius: 8px; width: auto; }
+  #reviewCard { border-color: var(--accent-2); }
+  #reviewCard h2 { color: var(--accent-2); }
+  .rv { padding: 12px 2px; border-bottom: 1px solid var(--line); }
+  .rv-head { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; }
+  .rv-head img { width: 26px; height: 26px; border-radius: 50%; }
+  .rv-c { margin: 6px 0 0 34px; font-size: 14px; white-space: pre-wrap; word-break: break-word; }
+  .rv-c time { color: var(--muted); font-size: 12px; margin-left: 6px; }
+  .rv-btns { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0 34px; }
+  .rv-btns button { padding: 5px 12px; font-size: 13px; }
+  .rv-btns button.on { outline: 2px solid var(--text); }
+  .funnel .warn { color: var(--accent-2); font-weight: 700; }
+  .group-tabs { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+  .group-tabs button { border-radius: 999px; padding: 6px 14px; font-weight: 700; }
+  .group-tabs button.on { color: #111; }
+  body.presenting .group-tabs { margin-top: 4px; }
+  body.presenting .key-hint { display: block; position: absolute; bottom: 12px; right: 18px; color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo"></div>
+  <h1>유튜브 댓글 추첨기</h1>
+</header>
+
+<main>
+  <!-- 왼쪽: 입력/필터 -->
+  <section>
+    <div class="card">
+      <h2>1. 영상 링크</h2>
+      <div class="row">
+        <input id="url" type="text" placeholder="https://www.youtube.com/watch?v=..." />
+        <button id="fetchBtn" class="primary">불러오기</button>
+      </div>
+      <label class="check"><input id="incReplies" type="checkbox" /> 답글(대댓글)도 포함 <small>— 불러오는 시간 증가</small></label>
+      <div id="fetchMsg" class="msg"></div>
+      <div id="videoBox"></div>
+      <details id="keyBox" style="margin-top:12px">
+        <summary style="color:var(--muted); font-size:13px; cursor:pointer">⚙ YouTube API 키</summary>
+        <div class="row" style="margin-top:8px">
+          <input id="apiKey" type="password" placeholder="AIza..." autocomplete="off" />
+          <button id="saveKey">저장</button>
+        </div>
+        <div class="msg">저장한 키는 이 브라우저에만 보관됩니다. 같은 폴더의 config.js에 키를 넣어 두면 입력하지 않아도 됩니다.</div>
+      </details>
+    </div>
+
+    <div class="card">
+      <h2>2. 참여 조건</h2>
+      <div class="row" style="justify-content: space-between; margin-top: 4px">
+        <span style="color:var(--muted); font-size:13px">추첨 그룹별 포함 키워드 <small>(쉼표 구분, 비우면 전체)</small></span>
+        <button id="addGroup" style="padding:4px 10px; font-size:13px">+ 그룹 추가</button>
+      </div>
+      <div id="groupList"></div>
+      <div class="msg">여러 그룹의 키워드가 함께 나온 참여자는 '검토 필요'로 모입니다. 숫자 키워드는 앞뒤 숫자와 붙어 있으면 무시합니다. ("1번"은 "11번"에 걸리지 않음)</div>
+      <div class="row" style="margin-top:8px; justify-content: space-between;">
+        <span style="color:var(--muted); font-size:13px">키워드 조건</span>
+        <div class="seg" id="kwMode">
+          <button data-v="any" class="on">하나라도 포함</button>
+          <button data-v="all">모두 포함</button>
+        </div>
+      </div>
+      <label class="field">제외 키워드 <small>(포함되면 탈락)</small></label>
+      <input id="kwExclude" type="text" placeholder="예: 광고, 홍보" />
+      <label class="check"><input id="ignoreSpace" type="checkbox" checked /> 띄어쓰기 · 대소문자 무시</label>
+
+      <label class="field">댓글 마감 시각 <small>(선택, 이후 댓글 제외)</small></label>
+      <input id="deadline" type="datetime-local" />
+      <label class="check"><input id="exEdited" type="checkbox" checked /> 마감 후 수정된 댓글 제외 <small>— 마감 뒤 키워드 끼워넣기 방지</small></label>
+
+      <label class="check"><input id="exUploader" type="checkbox" checked /> 영상 게시자(채널 주인) 제외</label>
+      <label class="check"><input id="dedupe" type="checkbox" checked /> 중복 참여자 제거 <small>— 1인 1회</small></label>
+      <label class="field">제외할 참여자 <small>(닉네임, 쉼표 구분 — 운영진 등)</small></label>
+      <input id="exUsers" type="text" placeholder="@manager, @staff" />
+    </div>
+
+    <div class="card" id="reviewCard" style="display:none">
+      <h2>⚠ 검토 필요 <span id="reviewCount"></span></h2>
+      <div class="msg" style="margin-top:-6px">여러 그룹의 키워드가 섞인 참여자입니다. 댓글을 읽고 어느 그룹인지 골라 주세요. 모두 판정해야 추첨할 수 있습니다.</div>
+      <div id="reviewList" class="list" style="max-height:480px"></div>
+      <details id="decidedBox" style="margin-top:10px">
+        <summary style="color:var(--muted); font-size:13px; cursor:pointer">직접 판정한 참여자 <span id="decidedCount"></span></summary>
+        <div id="decidedList" class="list" style="max-height:360px"></div>
+      </details>
+    </div>
+
+    <div class="card">
+      <div class="row" style="justify-content: space-between; margin-bottom: 12px">
+        <h2 style="margin:0">3. 참여자 현황</h2>
+        <button id="listBtn2" style="padding:4px 10px; font-size:13px">👥 전체 보기</button>
+      </div>
+      <div id="funnel" class="funnel"><span style="color:var(--muted)">댓글을 먼저 불러오세요.</span></div>
+      <input id="search" class="search" type="text" placeholder="참여자 검색" style="display:none" />
+      <div id="candList" class="list"></div>
+    </div>
+  </section>
+
+  <!-- 오른쪽: 추첨 무대 -->
+  <section>
+    <div class="card stage" id="stage">
+      <div class="stage-top">
+        <div class="seg" id="animMode">
+          <button data-v="wheel" class="on">🎡 룰렛</button>
+          <button data-v="slot">🎰 슬롯머신</button>
+        </div>
+        <div class="row">
+          <label style="color:var(--muted); font-size:13px">당첨 인원</label>
+          <input id="winCount" type="number" min="1" value="1" style="width:76px" />
+          <button id="listBtn" title="전체 참여자 보기 (L)">👥 참여자</button>
+          <button id="soundBtn" title="효과음">🔊</button>
+          <button id="fsBtn" title="전체화면 (F)">⛶ 전체화면</button>
+        </div>
+      </div>
+      <div class="group-tabs" id="groupTabs"></div>
+      <div class="stage-title" id="stageTitle"></div>
+
+      <div id="emptyState" class="empty">
+        <div class="big-emoji">🎁</div>
+        <div>유튜브 링크를 넣고 댓글을 불러오면<br />여기서 추첨이 진행됩니다.</div>
+      </div>
+
+      <div id="wheelView" class="wheel-wrap" style="display:none">
+        <div class="pointer"></div>
+        <div class="pointer-name" id="pointerName"></div>
+        <canvas id="wheel" width="1000" height="1000"></canvas>
+        <div class="hub" id="hub">0명</div>
+      </div>
+
+      <div id="slotView" class="slot" style="display:none">
+        <div class="window"></div>
+        <div class="reel" id="reel"></div>
+      </div>
+
+      <div class="controls" id="controls" style="display:none">
+        <button id="drawBtn" class="primary">추첨 시작</button>
+        <button id="resetBtn">초기화</button>
+      </div>
+      <div id="drawMsg" class="msg" style="text-align:center"></div>
+      <div class="stage-winners" id="stageWinners"></div>
+      <div class="key-hint">Space 추첨 · L 참여자 목록 · F/Esc 전체화면 종료</div>
+    </div>
+
+    <div class="card" id="winCard" style="display:none">
+      <div class="row" style="justify-content: space-between">
+        <h2 style="margin:0">🏆 당첨자</h2>
+        <button id="copyBtn">결과 복사</button>
+      </div>
+      <div id="winList" class="list win-list" style="max-height:none"></div>
+    </div>
+  </section>
+</main>
+
+<div class="modal" id="modal">
+  <div class="box">
+    <div class="lbl" id="mLabel">🎉 당첨!</div>
+    <img id="mAvatar" alt="" />
+    <div class="name" id="mName"></div>
+    <div class="text" id="mText"></div>
+    <button class="primary" id="mClose" style="width:100%">확인</button>
+  </div>
+</div>
+<div class="modal" id="listModal">
+  <div class="lbox">
+    <div class="lhead">
+      <h3>👥 전체 참여자 <small id="lCount"></small></h3>
+      <input id="lSearch" type="text" placeholder="이름 · 댓글 검색" />
+      <button id="lClose">✕ 닫기</button>
+    </div>
+    <div class="lbody" id="lBody"></div>
+  </div>
+</div>
+<canvas id="confetti"></canvas>
+
+<script src="config.js" onerror="void 0"></script>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const state = {
+    video: null,
+    comments: [],
+    candidates: [],   // 현재 그룹의 참여자
+    pool: [],         // 현재 그룹에서 아직 당첨되지 않은 참여자
+    winners: [],      // 현재 그룹의 당첨자
+    groups: [{ id: "g1", name: "그룹 1", kw: "", winCount: 1 }],
+    curGroup: "g1",
+    draws: {},        // groupId → { cands, pool, winners }
+    decisions: {},    // 참여 단위(사람 또는 댓글) → groupId | "none"  (사람이 직접 판정)
+    review: [],       // 판정이 필요한 참여 단위
+    decided: [],      // 직접 판정한 참여 단위
+    stats: null,
+    spinning: false,
+    kwMode: "any",
+    anim: "wheel",
+    sound: true,
+    wheelRot: 0,
+  };
+
+  // ---------- 유틸 ----------
+  const esc = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const fmtTime = (iso) => new Date(iso).toLocaleString("ko-KR", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+  const splitList = (s) => s.split(/[,\n]/).map((x) => x.trim()).filter(Boolean);
+  const fallbackAvatar = "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" fill="#33333d"/><circle cx="20" cy="15" r="7" fill="#777"/><rect x="8" y="25" width="24" height="14" rx="7" fill="#777"/></svg>');
+  const avatar = (c) => c.avatar || fallbackAvatar;
+  const personKey = (c) => c.authorChannelId || "name:" + c.author;
+
+  // 편향 없는 난수 [0, n)
+  function randInt(n) {
+    const max = Math.floor(0x100000000 / n) * n;
+    const buf = new Uint32Array(1);
+    do { crypto.getRandomValues(buf); } while (buf[0] >= max);
+    return buf[0] % n;
+  }
+  const randFloat = () => randInt(1_000_000) / 1_000_000;
+
+  // ---------- 효과음 ----------
+  let audioCtx = null;
+  function tick(freq = 900, dur = 0.03, vol = 0.08) {
+    if (!state.sound) return;
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = "square"; o.frequency.value = freq;
+      g.gain.setValueAtTime(vol, audioCtx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + dur);
+      o.connect(g).connect(audioCtx.destination);
+      o.start(); o.stop(audioCtx.currentTime + dur);
+    } catch (e) {}
+  }
+  function fanfare() {
+    [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => tick(f, 0.18, 0.1), i * 110));
+  }
+
+  // ---------- YouTube Data API v3 ----------
+  // 이 파일만 있으면 어디서든 동작하도록 브라우저에서 직접 API를 호출한다 (서버 불필요).
+  // 키 우선순위: ⚙에서 저장한 키(localStorage) → 같은 폴더 config.js 의 YT_API_KEY
+  const API_BASE = "https://www.googleapis.com/youtube/v3";
+  const MAX_COMMENTS = 50000;
+  const KEY_STORE = "yt-raffle-api-key";
+
+  function apiKey() {
+    let k = "";
+    try { k = localStorage.getItem(KEY_STORE) || ""; } catch (e) {}
+    return k || (window.YT_API_KEY || "").trim();
+  }
+
+  function extractVideoId(raw) {
+    let u;
+    try { u = new URL(/^https?:\/\//i.test(raw) ? raw : "https://" + raw); } catch (e) { return null; }
+    const host = u.hostname.toLowerCase().replace(/^(www\.|m\.)/, "");
+    let vid = null;
+    if (host === "youtu.be") vid = u.pathname.slice(1).split("/")[0];
+    else if (["youtube.com", "music.youtube.com", "youtube-nocookie.com"].includes(host)) {
+      if (u.pathname === "/watch") vid = u.searchParams.get("v");
+      else { const m = u.pathname.match(/^\/(shorts|live|embed|v)\/([^/?#]+)/); if (m) vid = m[2]; }
+    }
+    return vid && /^[A-Za-z0-9_-]{11}$/.test(vid) ? vid : null;
+  }
+
+  async function ytGet(endpoint, params) {
+    const qs = new URLSearchParams({ ...params, key: apiKey() });
+    let res;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        res = await fetch(`${API_BASE}/${endpoint}?${qs}`);
+        if (res.status < 500) break;
+      } catch (e) {
+        if (attempt === 2) throw new Error("YouTube API에 연결하지 못했습니다. 인터넷 연결을 확인하세요.");
+      }
+      await new Promise((ok) => setTimeout(ok, 1000 * (attempt + 1)));
+    }
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) return data;
+    const err = data.error || {};
+    const reason = ((err.errors || [])[0] || {}).reason || "";
+    const msg = err.message || "";
+    if (reason === "commentsDisabled") throw new Error("이 영상은 댓글이 비활성화되어 있습니다.");
+    if (reason === "quotaExceeded") throw new Error("YouTube API 일일 할당량을 초과했습니다. (한국 시간 오후 4~5시에 초기화)");
+    if (reason === "keyInvalid" || msg.includes("API key not valid")) throw new Error("YouTube API 키가 유효하지 않습니다. ⚙ API 키 설정을 확인하세요.");
+    if (reason === "accessNotConfigured" || msg.includes("has not been used")) throw new Error("Google Cloud 프로젝트에서 YouTube Data API v3가 사용 설정되지 않았습니다.");
+    if (reason === "videoNotFound") throw new Error("영상을 찾을 수 없습니다.");
+    throw new Error(`YouTube API 오류: ${reason || res.status} ${msg}`);
+  }
+
+  function toComment(sn, id, isReply) {
+    return {
+      id,
+      author: sn.authorDisplayName || "",
+      authorChannelId: (sn.authorChannelId || {}).value || "",
+      avatar: sn.authorProfileImageUrl || "",
+      text: sn.textOriginal || sn.textDisplay || "",
+      publishedAt: sn.publishedAt || "",
+      updatedAt: sn.updatedAt || sn.publishedAt || "",
+      isReply,
+    };
+  }
+
+  async function fetchVideo(videoId) {
+    const data = await ytGet("videos", { part: "snippet", id: videoId });
+    const it = (data.items || [])[0];
+    if (!it) throw new Error("영상을 찾을 수 없습니다. (비공개/삭제 여부 확인)");
+    const th = it.snippet.thumbnails || {};
+    return {
+      id: videoId,
+      title: it.snippet.title || "",
+      channelId: it.snippet.channelId || "",
+      channelTitle: it.snippet.channelTitle || "",
+      thumbnail: (th.medium || th.default || {}).url || "",
+    };
+  }
+
+  async function fetchReplies(parentId) {
+    const out = [];
+    let token = null;
+    do {
+      const params = { part: "snippet", parentId, maxResults: 100, textFormat: "plainText" };
+      if (token) params.pageToken = token;
+      const data = await ytGet("comments", params);
+      for (const it of data.items || []) out.push(toComment(it.snippet, it.id, true));
+      token = data.nextPageToken;
+    } while (token);
+    return out;
+  }
+
+  // ---------- 댓글 불러오기 ----------
+  let fetchRun = null;   // 진행 중인 불러오기 ({ cancel })
+
+  async function fetchComments() {
+    const url = $("url").value.trim();
+    if (!url || fetchRun) return;
+    $("fetchMsg").className = "msg";
+    const videoId = extractVideoId(url);
+    if (!videoId) {
+      $("fetchMsg").className = "msg err";
+      $("fetchMsg").textContent = "유효한 유튜브 영상 링크가 아닙니다.";
+      return;
+    }
+    if (!apiKey()) {
+      $("fetchMsg").className = "msg err";
+      $("fetchMsg").textContent = "YouTube API 키가 없습니다. 아래 ⚙ YouTube API 키에 입력해 주세요.";
+      $("keyBox").open = true;
+      return;
+    }
+    const includeReplies = $("incReplies").checked;
+    const run = (fetchRun = { cancel: false });
+    $("fetchBtn").disabled = true;
+    $("fetchMsg").innerHTML = '<span class="spinner"></span>영상 정보를 확인하는 중…';
+    try {
+      const video = await fetchVideo(videoId);
+      state.video = video;
+      renderVideo();
+      const comments = [];
+      let token = null, truncated = false;
+      while (true) {
+        const params = {
+          part: includeReplies ? "snippet,replies" : "snippet",
+          videoId, maxResults: 100, order: "time", textFormat: "plainText",
+        };
+        if (token) params.pageToken = token;
+        const data = await ytGet("commentThreads", params);
+        for (const th of data.items || []) {
+          const top = th.snippet.topLevelComment;
+          comments.push(toComment(top.snippet, top.id, false));
+          const n = th.snippet.totalReplyCount || 0;
+          if (includeReplies && n) {
+            const inline = ((th.replies || {}).comments) || [];
+            if (inline.length >= n) inline.forEach((r) => comments.push(toComment(r.snippet, r.id, true)));
+            else comments.push(...(await fetchReplies(top.id)));
+          }
+        }
+        token = data.nextPageToken;
+        if (!token) break;
+        if (comments.length >= MAX_COMMENTS || run.cancel) { truncated = true; break; }
+        $("fetchMsg").innerHTML = `<span class="spinner"></span>댓글 ${comments.length.toLocaleString()}개 불러오는 중… ` +
+          `<button id="stopBtn" style="padding:2px 10px; font-size:12px; margin-left:6px">여기까지만 사용</button>`;
+        $("stopBtn").onclick = (e) => { e.target.disabled = true; run.cancel = true; };
+      }
+      state.comments = comments;
+      loadCfg();
+      $("fetchMsg").textContent = `댓글 ${comments.length.toLocaleString()}개를 불러왔습니다.` +
+        (truncated ? " (중단했거나 최대 개수에 도달해 일부만 불러왔습니다)" : "");
+      renderVideo();
+      applyFilters();
+    } catch (e) {
+      $("fetchMsg").className = "msg err";
+      $("fetchMsg").textContent = e.message;
+    } finally {
+      fetchRun = null;
+      $("fetchBtn").disabled = false;
+    }
+  }
+
+  function renderVideo() {
+    const v = state.video;
+    $("stageTitle").textContent = v ? v.title : "";
+    $("videoBox").innerHTML = v ? `
+      <div class="video">
+        ${v.thumbnail ? `<img src="${esc(v.thumbnail)}" alt="" />` : ""}
+        <div><div class="t">${esc(v.title)}</div><div class="c">${esc(v.channelTitle)}</div></div>
+      </div>` : "";
+  }
+
+  // ---------- 그룹 ----------
+  const GROUP_COLORS = ["#3b8bff", "#ff5fa2", "#3ccf91", "#ffb020", "#a45bff", "#16c2d5", "#ff7a2e", "#ff3b3b"];
+  const gIndex = (id) => state.groups.findIndex((g) => g.id === id);
+  const gColor = (id) => GROUP_COLORS[Math.max(0, gIndex(id)) % GROUP_COLORS.length];
+  const gName = (id) => (state.groups.find((g) => g.id === id) || {}).name || "?";
+  const gBadge = (id) => state.groups.length > 1 ? `<span class="gbadge" style="background:${gColor(id)}">${esc(gName(id))}</span>` : "";
+  const multi = () => state.groups.length > 1;
+
+  function renderGroups() {
+    $("groupList").innerHTML = state.groups.map((g, i) => `
+      <div class="grp" data-g="${g.id}">
+        <span class="dot" style="background:${GROUP_COLORS[i % GROUP_COLORS.length]}"></span>
+        <input class="gname" type="text" value="${esc(g.name)}" placeholder="그룹 이름" />
+        <input class="gkw" type="text" value="${esc(g.kw)}" placeholder="${i === 0 ? "예: 1번, 1번요" : "예: 2번, 2번요"}" />
+        <button class="gdel" title="그룹 삭제" ${state.groups.length === 1 ? "disabled" : ""}>✕</button>
+      </div>`).join("");
+  }
+
+  // ---------- 설정 저장 (영상별: 그룹 + 직접 판정) ----------
+  const cfgKey = () => `yt-raffle-cfg:${state.video.id}`;
+  function saveCfg() {
+    if (!state.video) return;
+    try {
+      localStorage.setItem(cfgKey(), JSON.stringify({ groups: state.groups, decisions: state.decisions }));
+    } catch (e) {}
+  }
+  function loadCfg() {
+    state.decisions = {};
+    try {
+      const c = JSON.parse(localStorage.getItem(cfgKey()) || "null");
+      if (c && Array.isArray(c.groups) && c.groups.length) {
+        state.groups = c.groups;
+        state.decisions = c.decisions || {};
+        renderGroups();
+      }
+    } catch (e) {}
+    if (gIndex(state.curGroup) < 0) state.curGroup = state.groups[0].id;
+  }
+
+  // ---------- 키워드 매칭 ----------
+  // 띄어쓰기·대소문자 무시 옵션이면 글자 사이 공백을 허용. 숫자로 시작/끝나는 키워드는 앞뒤에 숫자가 붙으면 불일치.
+  function kwRegex(k) {
+    const ign = $("ignoreSpace").checked;
+    const chars = [...k.normalize("NFC")].filter((ch) => !(ign && /\s/.test(ch)));
+    if (!chars.length) return null;
+    let body = chars.map((ch) => ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(ign ? "\\s*" : "");
+    if (/\d/.test(chars[0])) body = "(?<!\\d)" + body;
+    if (/\d/.test(chars[chars.length - 1])) body += "(?!\\d)";
+    const flags = ign ? "iu" : "u";
+    return { test: new RegExp(body, flags), all: new RegExp(body, flags + "g") };
+  }
+  const compileList = (s) => splitList(s).map(kwRegex).filter(Boolean);
+
+  function applyFilters() {
+    if (!state.video) return;
+    const text = (c) => c.text.normalize("NFC");
+    const groups = state.groups.map((g) => ({ id: g.id, res: compileList(g.kw) }));
+    const exc = compileList($("kwExclude").value);
+    const exUsers = new Set(splitList($("exUsers").value).map((u) => u.replace(/^@/, "").toLowerCase()));
+    const deadline = $("deadline").value ? new Date($("deadline").value) : null;
+    const dedupe = $("dedupe").checked;
+    const matchGroups = (t) => groups.filter((g) => !g.res.length ||
+      (state.kwMode === "all" ? g.res.every((r) => r.test.test(t)) : g.res.some((r) => r.test.test(t)))).map((g) => g.id);
+
+    const stats = { total: state.comments.length, uploader: 0, users: 0, late: 0, edited: 0, keyword: 0, dup: 0, manual: 0, review: 0 };
+    // 먼저 쓴 댓글이 남도록 오래된 순으로 정렬
+    const sorted = [...state.comments].sort((a, b) => a.publishedAt.localeCompare(b.publishedAt));
+    // 참여 단위: 중복 제거가 켜져 있으면 사람(1인 1회), 꺼져 있으면 댓글 하나하나
+    const units = new Map();
+    for (const c of sorted) {
+      if ($("exUploader").checked && c.authorChannelId && c.authorChannelId === state.video.channelId) { stats.uploader++; continue; }
+      if (exUsers.size && exUsers.has(c.author.replace(/^@/, "").toLowerCase())) { stats.users++; continue; }
+      if (deadline && new Date(c.publishedAt) > deadline) { stats.late++; continue; }
+      if (deadline && $("exEdited").checked && new Date(c.updatedAt) > deadline) { stats.edited++; continue; }
+      const t = text(c);
+      const gs = exc.some((r) => r.test.test(t)) ? [] : matchGroups(t);
+      if (!gs.length) { stats.keyword++; continue; }
+      const key = dedupe ? "p:" + personKey(c) : "c:" + c.id;
+      let u = units.get(key);
+      if (!u) units.set(key, (u = { key, comments: [], groups: new Set(), gOf: new Map() }));
+      u.comments.push(c);
+      u.gOf.set(c.id, gs);
+      gs.forEach((g) => u.groups.add(g));
+    }
+
+    const byGroup = Object.fromEntries(state.groups.map((g) => [g.id, []]));
+    const entry = (u, gid) => {
+      // 그룹을 가리키는 댓글 중 가장 먼저 쓴 댓글을 대표로
+      const c = u.comments.find((x) => u.gOf.get(x.id).includes(gid)) || u.comments[0];
+      byGroup[gid].push({ ...c, unitKey: u.key, groupId: gid });
+      stats.dup += u.comments.length - 1;
+    };
+    state.review = [];
+    state.decided = [];
+    for (const u of units.values()) {
+      const d = state.decisions[u.key];
+      if (d === "none" || (d && byGroup[d])) {
+        state.decided.push(u);
+        if (d === "none") stats.manual++; else entry(u, d);
+      } else if (u.groups.size === 1) {
+        entry(u, [...u.groups][0]);
+      } else {
+        state.review.push(u);
+      }
+    }
+    stats.review = state.review.length;
+    stats.byGroup = Object.fromEntries(Object.entries(byGroup).map(([g, l]) => [g, l.length]));
+    state.byGroup = byGroup;
+    state.stats = stats;
+    resetDraw();
+    renderFunnel(stats);
+    renderReview();
+    renderCandidates();
+  }
+
+  function renderFunnel(s) {
+    if (!s) return;
+    const row = (label, n, minus) => n || !minus
+      ? `<span class="${minus ? "minus" : ""}">${label}</span><span class="n ${minus ? "minus" : ""}">${minus ? "−" : ""}${n.toLocaleString()}</span>` : "";
+    const total = Object.values(s.byGroup).reduce((a, b) => a + b, 0);
+    $("funnel").innerHTML =
+      row("불러온 댓글", s.total) +
+      row("영상 게시자 댓글", s.uploader, true) +
+      row("제외 참여자", s.users, true) +
+      row("마감 이후 댓글", s.late, true) +
+      row("마감 후 수정된 댓글", s.edited, true) +
+      row("키워드 조건 불충족", s.keyword, true) +
+      row("중복 참여", s.dup, true) +
+      row("직접 제외", s.manual, true) +
+      (s.review ? `<span class="warn">⚠ 검토 대기</span><span class="n warn">${s.review.toLocaleString()}명</span>` : "") +
+      (multi() ? state.groups.map((g) => `<span>${gBadge(g.id)} 그룹</span><span class="n">${(s.byGroup[g.id] || 0).toLocaleString()}명</span>`).join("") : "") +
+      `<span class="final">최종 참여자</span><span class="final n">${total.toLocaleString()}명</span>`;
+  }
+
+  // 그룹별 색으로 키워드 강조
+  function highlight(text) {
+    const ranges = [];
+    state.groups.forEach((g, gi) => {
+      for (const r of compileList(g.kw)) {
+        for (const m of text.normalize("NFC").matchAll(r.all)) if (m[0]) ranges.push([m.index, m.index + m[0].length, gi]);
+      }
+    });
+    const t = text.normalize("NFC");
+    ranges.sort((a, b) => a[0] - b[0]);
+    let out = "", pos = 0;
+    for (const [a, b, gi] of ranges) {
+      if (a < pos) continue;
+      const col = multi() ? GROUP_COLORS[gi % GROUP_COLORS.length] + "55" : "rgba(255,176,32,.3)";
+      out += esc(t.slice(pos, a)) + `<mark style="background:${col}">${esc(t.slice(a, b))}</mark>`;
+      pos = b;
+    }
+    return out + esc(t.slice(pos));
+  }
+
+  // ---------- 검토 ----------
+  function decisionBtns(u, cur) {
+    const btn = (v, label, color) =>
+      `<button data-key="${esc(u.key)}" data-d="${v}" class="${cur === v ? "on" : ""}" ${color ? `style="background:${color}; border-color:${color}; color:#111; font-weight:700"` : ""}>${esc(label)}</button>`;
+    return state.groups.map((g) => btn(g.id, g.name, gColor(g.id))).join("") +
+      btn("none", "제외") + (cur ? btn("auto", "↺ 자동 판정으로") : "");
+  }
+  function unitHTML(u, cur) {
+    const c0 = u.comments[0];
+    return `<div class="rv">
+      <div class="rv-head"><img src="${esc(avatar(c0))}" alt="" referrerpolicy="no-referrer" />${esc(c0.author)}
+        ${u.comments.length > 1 ? `<span class="tag">댓글 ${u.comments.length}개</span>` : ""}</div>
+      ${u.comments.map((c) => `<div class="rv-c">${highlight(c.text)}<time>${fmtTime(c.publishedAt)}${c.updatedAt !== c.publishedAt ? " (수정됨)" : ""}</time></div>`).join("")}
+      <div class="rv-btns">${decisionBtns(u, cur)}</div></div>`;
+  }
+  function renderReview() {
+    const has = state.review.length || state.decided.length;
+    $("reviewCard").style.display = has ? "" : "none";
+    if (!has) return;
+    $("reviewCount").textContent = `(${state.review.length}명)`;
+    $("reviewList").innerHTML = state.review.length
+      ? state.review.map((u) => unitHTML(u)).join("")
+      : '<div class="msg" style="padding:10px 0">✅ 모두 판정했습니다.</div>';
+    $("decidedCount").textContent = `(${state.decided.length}명)`;
+    $("decidedBox").style.display = state.decided.length ? "" : "none";
+    $("decidedList").innerHTML = state.decided.map((u) => unitHTML(u, state.decisions[u.key])).join("");
+  }
+
+  function setDecision(key, d) {
+    if (state.spinning) return;
+    const anyWinners = Object.values(state.draws).some((x) => x.winners.length);
+    if (anyWinners && !confirm("판정을 바꾸면 지금까지의 추첨 결과가 초기화됩니다. 계속할까요?")) return;
+    if (d === "auto") delete state.decisions[key]; else state.decisions[key] = d;
+    saveCfg();
+    applyFilters();
+  }
+
+  function cmtHTML(c, prefix = "", action = "") {
+    return `<div class="cmt">${prefix}<img src="${esc(avatar(c))}" alt="" loading="lazy" referrerpolicy="no-referrer" />
+      <div><div class="a">${esc(c.author)}${c.groupId ? gBadge(c.groupId) : ""}${c.isReply ? '<span class="tag">답글</span>' : ""}<time>${fmtTime(c.publishedAt)}${c.updatedAt !== c.publishedAt ? " (수정됨)" : ""}</time></div>
+      <div class="x">${highlight(c.text)}</div></div>${action}</div>`;
+  }
+  function candAction(c) {
+    if (!multi()) return `<div class="cmt-act"><button data-key="${esc(c.unitKey)}" data-d="none" title="이 참여자 제외">제외</button></div>`;
+    return `<div class="cmt-act"><select data-key="${esc(c.unitKey)}" title="그룹 변경 / 제외">` +
+      state.groups.map((g) => `<option value="${g.id}" ${g.id === c.groupId ? "selected" : ""}>${esc(g.name)}</option>`).join("") +
+      `<option value="none">제외</option></select></div>`;
+  }
+
+  function renderCandidates() {
+    const q = $("search").value.trim().toLowerCase();
+    const all = state.groups.flatMap((g) => (state.byGroup || {})[g.id] || []);
+    $("search").style.display = all.length ? "" : "none";
+    const list = q ? all.filter((c) => c.author.toLowerCase().includes(q) || c.text.toLowerCase().includes(q)) : all;
+    const shown = list.slice(0, 300);
+    $("candList").innerHTML = shown.map((c) => cmtHTML(c, "", candAction(c))).join("") +
+      (list.length > shown.length ? `<div class="msg" style="text-align:center">외 ${(list.length - shown.length).toLocaleString()}명…</div>` : "");
+  }
+
+  // ---------- 추첨 무대 ----------
+  function resetDraw() {
+    state.draws = {};
+    for (const g of state.groups) {
+      const cands = (state.byGroup || {})[g.id] || [];
+      state.draws[g.id] = { cands, pool: [...cands], winners: [] };
+    }
+    if (gIndex(state.curGroup) < 0) state.curGroup = state.groups[0].id;
+    selectGroup(state.curGroup);
+  }
+
+  // 무대에 보여줄 그룹 전환 (candidates/pool/winners 는 현재 그룹 배열을 그대로 가리킴)
+  function selectGroup(gid) {
+    state.curGroup = gid;
+    const d = state.draws[gid] || { cands: [], pool: [], winners: [] };
+    state.candidates = d.cands;
+    state.pool = d.pool;
+    state.winners = d.winners;
+    state.wheelRot = 0;
+    state.pointerLive = false;
+    const g = state.groups[gIndex(gid)];
+    $("winCount").value = (g && g.winCount) || 1;
+    renderGroupTabs();
+    renderStage();
+    renderWinners();
+  }
+  function renderGroupTabs() {
+    $("groupTabs").style.display = multi() ? "" : "none";
+    $("groupTabs").innerHTML = state.groups.map((g) => {
+      const on = g.id === state.curGroup, col = gColor(g.id);
+      const n = (state.draws[g.id] || { cands: [] }).cands.length;
+      return `<button data-g="${g.id}" class="${on ? "on" : ""}" style="${on ? `background:${col}; border-color:${col}` : `border-color:${col}`}">${esc(g.name)} · ${n}명</button>`;
+    }).join("");
+    const v = state.video;
+    $("stageTitle").textContent = v ? v.title + (multi() ? ` · ${gName(state.curGroup)}` : "") : "";
+  }
+
+  function renderStage() {
+    const has = state.candidates.length > 0;
+    $("emptyState").style.display = has ? "none" : "";
+    if (state.video && !has) $("emptyState").innerHTML = state.review.length
+      ? `<div class="big-emoji">⚠</div><div>검토 대기 ${state.review.length}명을 먼저 판정해 주세요.</div>`
+      : '<div class="big-emoji">🔍</div><div>조건에 맞는 참여자가 없습니다.</div>';
+    $("controls").style.display = has ? "" : "none";
+    $("wheelView").style.display = has && state.anim === "wheel" ? "" : "none";
+    $("slotView").style.display = has && state.anim === "slot" ? "" : "none";
+    if (!has) return;
+    if (state.anim === "wheel") drawWheel(state.wheelRot);
+    else buildIdleReel();
+    updateDrawBtn();
+  }
+
+  function remainingTarget() {
+    return Math.max(1, parseInt($("winCount").value || "1", 10)) - state.winners.length;
+  }
+  function updateDrawBtn() {
+    const left = remainingTarget();
+    const btn = $("drawBtn");
+    btn.disabled = state.spinning || left <= 0 || state.pool.length === 0 || state.review.length > 0;
+    btn.textContent = state.winners.length === 0 ? "추첨 시작" : left > 0 ? `다음 추첨 (${state.winners.length + 1}번째)` : "추첨 완료";
+    $("drawMsg").style.cursor = state.review.length ? "pointer" : "";
+    $("drawMsg").style.textDecoration = state.review.length ? "underline" : "";
+    $("drawMsg").textContent = state.review.length ? `⚠ 검토 대기 ${state.review.length}명을 먼저 판정해 주세요. (판정에 따라 참여 그룹이 달라집니다)` :
+      state.pool.length === 0 && left > 0 ? "더 이상 남은 참여자가 없습니다." :
+      `남은 참여자 ${state.pool.length.toLocaleString()}명 · 당첨 ${state.winners.length}/${state.winners.length + Math.max(0, left)}명`;
+  }
+
+  // ----- 룰렛 -----
+  const COLORS = ["#ff3b3b", "#ffb020", "#3ccf91", "#3b8bff", "#a45bff", "#ff5fa2", "#16c2d5", "#ff7a2e"];
+  const wctx = $("wheel").getContext("2d");
+
+  function drawWheel(rot) {
+    const ctx = wctx, W = 1000, R = 480, cx = 500, cy = 500;
+    const items = state.pool;
+    const n = items.length;
+    ctx.clearRect(0, 0, W, W);
+    $("hub").textContent = `${n.toLocaleString()}명`;
+    if (!n) return;
+    const a = (Math.PI * 2) / n;
+    // 글자 크기는 칸 너비에 맞춤. 너무 작아 읽을 수 없으면(약 200명 이상) 생략하고 바늘 위 이름 표시로 대신함
+    const fs = Math.min(34, a * (R - 24) * 0.7);
+    const showText = fs >= 9;
+    const labels = showText ? wheelLabels(items, fs, R) : null;
+    for (let i = 0; i < n; i++) {
+      const start = -Math.PI / 2 + rot + i * a;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.arc(cx, cy, R, start, start + a);
+      ctx.closePath();
+      // 인접 칸 색이 겹치지 않도록
+      let ci = i % COLORS.length;
+      if (i === n - 1 && n > 2 && ci === 0) ci = 3;
+      ctx.fillStyle = COLORS[ci];
+      ctx.fill();
+      if (n <= 300) { ctx.strokeStyle = "rgba(0,0,0,.25)"; ctx.lineWidth = n > 80 ? 1 : 2; ctx.stroke(); }
+      if (showText) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(start + a / 2);
+        ctx.textAlign = "right";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = "#fff";
+        ctx.font = `700 ${fs}px sans-serif`;
+        if (n <= 120) { ctx.shadowColor = "rgba(0,0,0,.4)"; ctx.shadowBlur = 4; }
+        ctx.fillText(labels[i], R - 24, 0);
+        ctx.restore();
+      }
+    }
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, 0, Math.PI * 2);
+    ctx.lineWidth = 12; ctx.strokeStyle = "#2b2b34"; ctx.stroke();
+    // 바늘이 가리키는 사람 (돌아가는 동안과 결과 확인 중에만)
+    const pn = $("pointerName");
+    const cur = state.pointerLive ? items[Math.floor(((((-rot) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) / a) % n].author : "";
+    if (pn.textContent !== cur) pn.textContent = cur;
+  }
+
+  // 칸에 들어갈 이름(길면 … 처리). 매 프레임 measureText 하지 않도록 캐시
+  let labelCache = { items: null, n: 0, fs: 0, labels: [] };
+  function wheelLabels(items, fs, R) {
+    if (labelCache.items === items && labelCache.n === items.length && labelCache.fs === fs) return labelCache.labels;
+    const ctx = wctx;
+    ctx.font = `700 ${fs}px sans-serif`;
+    const maxW = R - 100;
+    const labels = items.map((c) => {
+      let name = c.author.replace(/^@/, "");
+      if (ctx.measureText(name).width <= maxW) return name;
+      while (name.length > 2 && ctx.measureText(name + "…").width > maxW) name = name.slice(0, -1);
+      return name + "…";
+    });
+    labelCache = { items, n: items.length, fs, labels };
+    return labels;
+  }
+
+  function spinWheel(winnerIdx) {
+    return new Promise((resolve) => {
+      const n = state.pool.length;
+      const a = (Math.PI * 2) / n;
+      const TAU = Math.PI * 2;
+      state.pointerLive = true;
+      // 포인터(위쪽) 아래에 오는 칸: floor(((-rot) mod 2π) / a) → 목표 rot = -(idx + f)·a
+      const f = 0.15 + randFloat() * 0.7;
+      const target = -((winnerIdx + f) * a);
+      const start = state.wheelRot;
+      const delta = (((target - start) % TAU) + TAU) % TAU;
+      const end = start + TAU * (6 + randInt(3)) + delta;
+      const dur = 6500 + randInt(1500);
+      const t0 = performance.now();
+      let lastSlice = null;
+      const ease = (t) => 1 - Math.pow(1 - t, 4);
+      function frame(now) {
+        const t = Math.min(1, (now - t0) / dur);
+        const rot = start + (end - start) * ease(t);
+        drawWheel(rot);
+        const slice = Math.floor(((((-rot) % TAU) + TAU) % TAU) / a);
+        if (slice !== lastSlice) { if (lastSlice !== null && n <= 300) tick(); lastSlice = slice; }
+        if (t < 1) requestAnimationFrame(frame);
+        else { state.wheelRot = end % TAU; resolve(); }
+      }
+      requestAnimationFrame(frame);
+    });
+  }
+
+  // ----- 슬롯 -----
+  const ITEM_H = 80;
+  function slotItem(c) {
+    return `<div class="item"><img src="${esc(avatar(c))}" alt="" referrerpolicy="no-referrer" /><span>${esc(c.author)}</span></div>`;
+  }
+  function buildIdleReel() {
+    const reel = $("reel");
+    const sample = state.pool.slice(0, 3);
+    reel.style.transition = "none";
+    reel.innerHTML = slotItem(sample[sample.length - 1] || state.pool[0]) + sample.map(slotItem).join("");
+    reel.style.transform = `translateY(0px)`;
+  }
+  function spinSlot(winnerIdx) {
+    return new Promise((resolve) => {
+      const reel = $("reel");
+      const n = state.pool.length;
+      const STEPS = 70;
+      const seq = [];
+      for (let i = 0; i < STEPS; i++) seq.push(state.pool[randInt(n)]);
+      seq.push(state.pool[winnerIdx]);              // 당첨자 (창 가운데에 멈춤)
+      seq.push(state.pool[randInt(n)]);             // 아래쪽 여백
+      reel.style.transition = "none";
+      reel.style.transform = "translateY(0px)";
+      reel.innerHTML = seq.map(slotItem).join("");
+      // 창은 위에서 80px 지점 → 당첨자(index STEPS)를 80px 위치로
+      const endY = -(STEPS * ITEM_H - ITEM_H);
+      const dur = 5500 + randInt(1500);
+      const t0 = performance.now();
+      const ease = (t) => 1 - Math.pow(1 - t, 4);
+      let last = 0;
+      function frame(now) {
+        const t = Math.min(1, (now - t0) / dur);
+        const y = endY * ease(t);
+        reel.style.transform = `translateY(${y}px)`;
+        const idx = Math.floor(-y / ITEM_H);
+        if (idx !== last) { tick(700); last = idx; }
+        if (t < 1) requestAnimationFrame(frame); else resolve();
+      }
+      requestAnimationFrame(frame);
+    });
+  }
+
+  // ----- 추첨 실행 -----
+  async function draw() {
+    if (state.spinning || !state.pool.length || remainingTarget() <= 0) return;
+    state.spinning = true;
+    updateDrawBtn();
+    $("resetBtn").disabled = true;
+    // 당첨자는 애니메이션 전에 암호학적 난수로 결정, 애니메이션은 그 결과를 보여주는 연출
+    const idx = randInt(state.pool.length);
+    const winner = state.pool[idx];
+    if (state.anim === "wheel") await spinWheel(idx); else await spinSlot(idx);
+    state.winners.push(winner);
+    state.pool.splice(idx, 1);
+    fanfare();
+    confetti();
+    showModal(winner, state.winners.length);
+    state.spinning = false;
+    $("resetBtn").disabled = false;
+    renderWinners();
+  }
+
+  function showModal(c, rank) {
+    $("mLabel").textContent = `🎉 ${multi() ? `[${gName(state.curGroup)}] ` : ""}${rank}번째 당첨자`;
+    $("mAvatar").src = avatar(c);
+    $("mAvatar").referrerPolicy = "no-referrer";
+    $("mName").textContent = c.author;
+    $("mText").textContent = c.text;
+    $("modal").classList.add("show");
+    $("mClose").focus();
+  }
+  function closeModal() {
+    $("modal").classList.remove("show");
+    state.pointerLive = false;
+    // 룰렛은 당첨자 칸을 뺀 상태로 다시 그림
+    if (state.anim === "wheel") drawWheel(state.wheelRot);
+    updateDrawBtn();
+  }
+
+  function renderWinners() {
+    const groupsWithWinners = state.groups.filter((g) => (state.draws[g.id] || { winners: [] }).winners.length);
+    $("winCard").style.display = groupsWithWinners.length ? "" : "none";
+    $("winList").innerHTML = groupsWithWinners.map((g) =>
+      (multi() ? `<div style="margin:12px 0 2px">${gBadge(g.id)}</div>` : "") +
+      state.draws[g.id].winners.map((c, i) => cmtHTML(c, `<div class="rank">${i + 1}</div>`)).join("")).join("");
+    $("stageWinners").innerHTML = state.winners.map((c, i) => `<span class="chip"><b>${i + 1}</b>${esc(c.author)}</span>`).join("");
+    if (state.candidates.length) updateDrawBtn();
+  }
+
+  function copyResult() {
+    const v = state.video;
+    const lines = [
+      `[유튜브 댓글 추첨 결과] ${v.title}`,
+      `https://youtu.be/${v.id}`,
+      `추첨 시각: ${new Date().toLocaleString("ko-KR")}`,
+    ];
+    for (const g of state.groups) {
+      const d = state.draws[g.id];
+      if (!d || !d.winners.length) continue;
+      lines.push("", `[${g.name}] 참여자 ${d.cands.length}명`);
+      d.winners.forEach((c, i) => lines.push(`${i + 1}. ${c.author} — "${c.text.replace(/\s+/g, " ").slice(0, 80)}"`));
+    }
+    navigator.clipboard.writeText(lines.join("\n")).then(() => {
+      $("copyBtn").textContent = "복사됨!";
+      setTimeout(() => ($("copyBtn").textContent = "결과 복사"), 1500);
+    });
+  }
+
+  // ---------- 폭죽 ----------
+  const cv = $("confetti"), cctx = cv.getContext("2d");
+  let parts = [], confettiOn = false;
+  function confetti() {
+    cv.width = innerWidth; cv.height = innerHeight;
+    for (let i = 0; i < 180; i++) {
+      const side = i % 2 ? 1 : -1;
+      parts.push({
+        x: side > 0 ? 0 : cv.width, y: cv.height * 0.7,
+        vx: side * (6 + Math.random() * 10), vy: -(10 + Math.random() * 14),
+        r: 4 + Math.random() * 6, c: COLORS[i % COLORS.length], rot: Math.random() * 6, vr: Math.random() * 0.3 - 0.15, life: 0,
+      });
+    }
+    if (!confettiOn) { confettiOn = true; requestAnimationFrame(stepConfetti); }
+  }
+  function stepConfetti() {
+    cctx.clearRect(0, 0, cv.width, cv.height);
+    parts.forEach((p) => {
+      p.vy += 0.35; p.vx *= 0.99; p.x += p.vx; p.y += p.vy; p.rot += p.vr; p.life++;
+      cctx.save(); cctx.translate(p.x, p.y); cctx.rotate(p.rot);
+      cctx.fillStyle = p.c; cctx.fillRect(-p.r / 2, -p.r / 2, p.r, p.r * 1.6);
+      cctx.restore();
+    });
+    parts = parts.filter((p) => p.y < cv.height + 40 && p.life < 400);
+    if (parts.length) requestAnimationFrame(stepConfetti);
+    else { confettiOn = false; cctx.clearRect(0, 0, cv.width, cv.height); }
+  }
+
+  // ---------- 이벤트 ----------
+  $("fetchBtn").onclick = fetchComments;
+  try { $("apiKey").value = localStorage.getItem(KEY_STORE) || ""; } catch (e) {}
+  $("saveKey").onclick = () => {
+    try {
+      const k = $("apiKey").value.trim();
+      k ? localStorage.setItem(KEY_STORE, k) : localStorage.removeItem(KEY_STORE);
+      $("saveKey").textContent = "저장됨";
+    } catch (e) { $("saveKey").textContent = "저장 불가"; }
+    setTimeout(() => ($("saveKey").textContent = "저장"), 1500);
+  };
+  $("url").addEventListener("keydown", (e) => e.key === "Enter" && fetchComments());
+  ["kwExclude", "exUsers", "deadline"].forEach((id) => $(id).addEventListener("input", debounce(applyFilters, 250)));
+  ["ignoreSpace", "exUploader", "dedupe", "exEdited"].forEach((id) => $(id).addEventListener("change", applyFilters));
+  $("search").addEventListener("input", debounce(renderCandidates, 150));
+  $("winCount").addEventListener("input", () => {
+    const g = state.groups[gIndex(state.curGroup)];
+    if (g) { g.winCount = Math.max(1, parseInt($("winCount").value || "1", 10)); saveCfg(); }
+    if (state.candidates.length) updateDrawBtn();
+  });
+
+  // 그룹 편집
+  const applyDebounced = debounce(() => { saveCfg(); applyFilters(); }, 300);
+  $("groupList").addEventListener("input", (e) => {
+    const row = e.target.closest(".grp");
+    const g = row && state.groups[gIndex(row.dataset.g)];
+    if (!g) return;
+    if (e.target.classList.contains("gname")) {
+      g.name = e.target.value.trim() || "이름 없음";
+      saveCfg();
+      renderGroupTabs(); renderFunnel(state.stats); renderReview(); renderCandidates(); renderWinners();
+    } else if (e.target.classList.contains("gkw")) {
+      g.kw = e.target.value;
+      applyDebounced();
+    }
+  });
+  $("groupList").addEventListener("click", (e) => {
+    if (!e.target.classList.contains("gdel") || state.spinning) return;
+    const id = e.target.closest(".grp").dataset.g;
+    state.groups = state.groups.filter((g) => g.id !== id);
+    renderGroups(); saveCfg(); applyFilters();
+    if (!state.video) renderGroupTabs();
+  });
+  $("addGroup").onclick = () => {
+    if (state.spinning) return;
+    state.groups.push({ id: "g" + Date.now().toString(36) + randInt(1000), name: `그룹 ${state.groups.length + 1}`, kw: "", winCount: 1 });
+    renderGroups(); saveCfg(); applyFilters();
+    if (!state.video) renderGroupTabs();
+    const inputs = $("groupList").querySelectorAll(".gname");
+    inputs[inputs.length - 1].select();
+  };
+  // 검토 / 직접 판정
+  for (const id of ["reviewList", "decidedList", "candList"]) {
+    $(id).addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-key]");
+      if (b) setDecision(b.dataset.key, b.dataset.d);
+    });
+  }
+  $("candList").addEventListener("change", (e) => {
+    if (e.target.matches("select[data-key]")) setDecision(e.target.dataset.key, e.target.value);
+  });
+  $("groupTabs").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-g]");
+    if (b && !state.spinning) selectGroup(b.dataset.g);
+  });
+  renderGroups();
+  renderGroupTabs();
+  $("drawBtn").onclick = draw;
+  $("drawMsg").addEventListener("click", () => {
+    if (state.review.length) $("reviewCard").scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+  // 초기화는 현재 그룹만
+  $("resetBtn").onclick = () => {
+    if (state.spinning) return;
+    const d = state.draws[state.curGroup];
+    if (d) state.draws[state.curGroup] = { cands: d.cands, pool: [...d.cands], winners: [] };
+    selectGroup(state.curGroup);
+  };
+  $("copyBtn").onclick = copyResult;
+  $("mClose").onclick = closeModal;
+  $("modal").addEventListener("click", (e) => e.target === $("modal") && closeModal());
+  // ----- 전체 참여자 팝업 -----
+  const LIST_CAP = 5000;  // 그룹당 표시 상한 (그 이상은 검색으로)
+  function renderList() {
+    const q = $("lSearch").value.trim().toLowerCase();
+    let total = 0, shownTotal = 0;
+    const hl = (name) => {
+      if (!q) return esc(name);
+      const i = name.toLowerCase().indexOf(q);
+      return i < 0 ? esc(name) : esc(name.slice(0, i)) + `<mark>${esc(name.slice(i, i + q.length))}</mark>` + esc(name.slice(i + q.length));
+    };
+    const html = state.groups.map((g) => {
+      const d = state.draws[g.id];
+      if (!d) return "";
+      const won = new Set(d.winners.map((c) => c.unitKey));
+      const list = q ? d.cands.filter((c) => c.author.toLowerCase().includes(q) || c.text.toLowerCase().includes(q)) : d.cands;
+      total += d.cands.length; shownTotal += list.length;
+      const chips = list.slice(0, LIST_CAP).map((c) =>
+        `<div class="pchip ${won.has(c.unitKey) ? "won" : ""}" title="${esc(c.text)}"><img src="${esc(avatar(c))}" alt="" loading="lazy" referrerpolicy="no-referrer" /><span>${hl(c.author)}</span></div>`).join("");
+      const head = multi() || d.winners.length
+        ? `<div class="lsec-h">${multi() ? gBadge(g.id) : ""}<span>${list.length.toLocaleString()}명</span>${d.winners.length ? `<small>· 🏆 당첨 ${d.winners.length}명</small>` : ""}</div>` : "";
+      return head + `<div class="chips">${chips}</div>` +
+        (list.length > LIST_CAP ? `<div class="msg">외 ${(list.length - LIST_CAP).toLocaleString()}명 — 검색으로 찾아보세요.</div>` : "");
+    }).join("");
+    $("lCount").textContent = q ? `${shownTotal.toLocaleString()} / ${total.toLocaleString()}명` : `${total.toLocaleString()}명`;
+    $("lBody").innerHTML = total ? (shownTotal ? html : '<div class="msg">검색 결과가 없습니다.</div>') : '<div class="msg">아직 참여자가 없습니다. 댓글을 불러와 주세요.</div>';
+  }
+  function openList() {
+    if (state.spinning) return;
+    renderList();
+    $("listModal").classList.add("show");
+    $("lSearch").focus();
+  }
+  const closeList = () => $("listModal").classList.remove("show");
+  $("listBtn").onclick = openList;
+  $("listBtn2").onclick = openList;
+  $("lClose").onclick = closeList;
+  $("listModal").addEventListener("click", (e) => e.target === $("listModal") && closeList());
+  $("lSearch").addEventListener("input", debounce(renderList, 150));
+
+  // ----- 전체화면(발표) 모드 -----
+  // 무대만 fullscreen 시키면 당첨 팝업/폭죽이 안 보이므로 문서 전체를 전체화면으로 하고 CSS로 무대만 남긴다
+  function setPresenting(on) {
+    document.body.classList.toggle("presenting", on);
+    $("fsBtn").textContent = on ? "✕ 전체화면 종료" : "⛶ 전체화면";
+    if (on && !document.fullscreenElement && document.documentElement.requestFullscreen) {
+      document.documentElement.requestFullscreen().catch(() => {});  // 지원 안 하면 창 안에서만 발표 모드
+    } else if (!on && document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    }
+  }
+  $("fsBtn").onclick = () => setPresenting(!document.body.classList.contains("presenting"));
+  document.addEventListener("fullscreenchange", () => {
+    if (!document.fullscreenElement && document.body.classList.contains("presenting")) setPresenting(false);
+  });
+  document.addEventListener("keydown", (e) => {
+    if ($("listModal").classList.contains("show")) { if (e.key === "Escape") { e.preventDefault(); closeList(); } return; }
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+    if (e.target.tagName === "BUTTON" && (e.key === " " || e.key === "Enter")) return;  // 버튼 자체 동작에 맡김
+    const modalOpen = $("modal").classList.contains("show");
+    if (modalOpen && (e.key === "Enter" || e.key === " " || e.key === "Escape")) { e.preventDefault(); closeModal(); return; }
+    if (e.key === "f" || e.key === "F") { e.preventDefault(); $("fsBtn").click(); }
+    else if ((e.key === "l" || e.key === "L") && !modalOpen) { e.preventDefault(); openList(); }
+    else if (e.key === "Escape" && document.body.classList.contains("presenting")) setPresenting(false);
+    else if (e.key === " " && !modalOpen && !$("drawBtn").disabled && state.candidates.length) { e.preventDefault(); draw(); }
+  });
+
+  $("soundBtn").onclick = () => { state.sound = !state.sound; $("soundBtn").textContent = state.sound ? "🔊" : "🔇"; };
+
+  segment("kwMode", (v) => { state.kwMode = v; applyFilters(); });
+  segment("animMode", (v) => { if (state.spinning) return false; state.anim = v; renderStage(); });
+
+  function segment(id, cb) {
+    const el = $(id);
+    el.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
+      if (cb(b.dataset.v) === false) return;
+      el.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+    }));
+  }
+  function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
+})();
+</script>
+</body>
+</html>
