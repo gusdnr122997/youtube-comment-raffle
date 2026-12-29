@@ -8,6 +8,7 @@
   python3 server.py            서버 실행
   python3 server.py --ensure   서버가 없으면 백그라운드로 띄우고 주소를 출력 (실행기가 사용)
 """
+import hashlib
 import json
 import os
 import random
@@ -22,6 +23,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -38,6 +40,8 @@ STATIC = {
     "/prompts.js": ("prompts.js", "text/javascript; charset=utf-8"),
     "/video-facts.js": ("video-facts.js", "text/javascript; charset=utf-8"),
 }
+with open(os.path.abspath(__file__), "rb") as _f:
+    BUILD = hashlib.sha256(_f.read()).hexdigest()[:12]   # 업데이트 뒤 이전 서버가 남아 있는지 구분
 HOSTS = {"127.0.0.1:%d" % PORT, "localhost:%d" % PORT}
 last_seen = time.monotonic()
 
@@ -253,7 +257,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def status(self):
         cfg = load_config()   # 키 자체는 보내지 않고 있는지만 알려준다
-        return {"app": "yt-raffle", "root": ROOT, "ai": bool(cfg["url"]),
+        return {"app": "yt-raffle", "root": ROOT, "build": BUILD, "ai": bool(cfg["url"]),
                 "url": cfg["url"], "model": cfg["model"], "hasKey": bool(cfg["key"])}
 
     def allowed(self):
@@ -292,7 +296,7 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             size = -1
         json_type = (self.headers.get("Content-Type") or "").startswith("application/json")
-        if self.path not in ("/ai/chat", "/ai/config") or not json_type or not 0 < size <= MAX_BODY:
+        if self.path not in ("/ai/chat", "/ai/config", "/ai/quit") or not json_type or not 0 < size <= MAX_BODY:
             self.close_connection = True
             return self.reply(400, {"error": "bad request"})
         try:
@@ -302,6 +306,11 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self.reply(400, {"error": "bad request"})
         try:
+            if self.path == "/ai/quit":
+                self.close_connection = True
+                self.reply(200, {})
+                threading.Thread(target=self.server.shutdown, daemon=True).start()
+                return None
             if self.path == "/ai/config":
                 configure(body)
                 return self.reply(200, self.status())
@@ -316,6 +325,7 @@ class Handler(BaseHTTPRequestHandler):
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
+    allow_reuse_address = os.name != "nt"   # Windows에서는 켜 두면 같은 포트에 두 개가 뜰 수 있다
 
     def server_bind(self):
         # 기본 구현은 PC 이름을 DNS로 조회하는데, Mac에서 수십 초 걸리는 경우가 있어 건너뛴다
@@ -328,13 +338,15 @@ local = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 def running(port):
-    """이 폴더의 앱 서버가 그 포트에 떠 있는지"""
+    """이 폴더의 앱 서버가 그 포트에 떠 있으면 버전을 돌려준다"""
     try:
         with local.open("http://127.0.0.1:%d/ai/status" % port, timeout=2) as r:
             d = json.load(r)
-        return d.get("app") == "yt-raffle" and d.get("root") == ROOT
+        if d.get("app") == "yt-raffle" and d.get("root") == ROOT:
+            return d.get("build") or "old"
     except Exception:
-        return False
+        pass
+    return None
 
 
 def port_free(port):
@@ -345,12 +357,32 @@ def port_free(port):
         return True
 
 
+def quit_old(port):
+    """업데이트 전에 켜진 서버를 끈다. 꺼졌으면 True"""
+    try:
+        local.open(urllib.request.Request("http://127.0.0.1:%d/ai/quit" % port, data=b"{}",
+                                          headers={"Content-Type": "application/json"}), timeout=5).close()
+    except Exception:
+        return False
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        if port_free(port):
+            return True
+        time.sleep(0.1)
+    return False
+
+
 def ensure():
     """서버를 띄우고 주소를 출력. 포트를 다른 프로그램이 쓰고 있으면 다음 번호를 쓴다"""
     ports = range(PORT, PORT + 10)
-    port = next((p for p in ports if running(p)), None)
+    with ThreadPoolExecutor(len(ports)) as pool:   # Windows는 닫힌 포트 확인이 느려서 한꺼번에 확인
+        found = dict(zip(ports, pool.map(running, ports)))
+        free = dict(zip(ports, pool.map(port_free, ports)))
+    port = next((p for p in ports if found[p]), None)
+    if port is not None and found[port] != BUILD and quit_old(port):
+        free[port], port = True, None
     if port is None:
-        port = next((p for p in ports if port_free(p)), None)
+        port = next((p for p in ports if free[p]), None)
         if port is None:
             print("쓸 수 있는 포트가 없습니다 (%d~%d)." % (ports[0], ports[-1]), file=sys.stderr)
             return 1

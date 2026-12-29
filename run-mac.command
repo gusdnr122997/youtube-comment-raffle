@@ -6,7 +6,7 @@ if ! URL="$(python3 "$DIR/server.py" --ensure)"; then
   echo
   echo "⚠ 위 이유로 AI 기능 없이 파일로 엽니다."
   echo "  Python 3이 없다면: xcode-select --install 실행 후 다시 여세요."
-  URL="file://$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$DIR/index.html" 2>/dev/null || echo "$DIR/index.html")"
+  URL="file://$(printf %s "$DIR/index.html" | sed 's/%/%25/g; s/ /%20/g; s/#/%23/g; s/?/%3F/g')"
 fi
 for app in "Google Chrome" "Microsoft Edge" "Brave Browser" "Chromium"; do
   if open -Ra "$app" 2>/dev/null; then

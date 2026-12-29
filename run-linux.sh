@@ -5,7 +5,8 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 if ! URL="$(python3 "$DIR/server.py" --ensure)"; then
   echo
   echo "⚠ 위 이유로 AI 기능 없이 파일로 엽니다."
-  URL="file://$DIR/index.html"
+  echo "  Python 3이 없다면 설치 후 다시 여세요. (Ubuntu: sudo apt install python3)"
+  URL="file://$(printf %s "$DIR/index.html" | sed 's/%/%25/g; s/ /%20/g; s/#/%23/g; s/?/%3F/g')"
 fi
 for b in google-chrome google-chrome-stable chromium chromium-browser microsoft-edge brave-browser; do
   if command -v "$b" >/dev/null 2>&1; then

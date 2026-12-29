@@ -3,11 +3,27 @@ rem YouTube comment raffle launcher: opens index.html in an app window (no addre
 setlocal
 set "APP=%~dp0index.html"
 set "URL=file:///%APP:\=/%"
-rem Local server enables the AI check. Without Python the page still opens as a file.
+rem Local server enables the AI check. If it cannot start, show why and open as a file.
 set "SRV="
-for /f "delims=" %%u in ('py -3 "%~dp0server.py" --ensure 2^>nul') do set "SRV=%%u"
-if not defined SRV for /f "delims=" %%u in ('python "%~dp0server.py" --ensure 2^>nul') do set "SRV=%%u"
-if defined SRV set "URL=%SRV%"
+set "PY="
+py -3 -c "" >nul 2>nul && set "PY=py -3"
+if not defined PY python -c "" >nul 2>nul && set "PY=python"
+if not defined PY python3 -c "" >nul 2>nul && set "PY=python3"
+if not defined PY goto nopython
+for /f "delims=" %%u in ('%PY% "%~dp0server.py" --ensure') do set "SRV=%%u"
+if defined SRV goto ready
+echo.
+echo [!] The local server did not start (reason above). AI features are off.
+pause
+goto open
+:nopython
+echo [!] Python 3 was not found, so AI features are off.
+echo     Install it from https://www.python.org/downloads/ and check "Add python.exe to PATH".
+pause
+goto open
+:ready
+set "URL=%SRV%"
+:open
 set "CHROME=%ProgramFiles%\Google\Chrome\Application\chrome.exe"
 if not exist "%CHROME%" set "CHROME=%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"
 if not exist "%CHROME%" set "CHROME=%LocalAppData%\Google\Chrome\Application\chrome.exe"
