@@ -459,6 +459,7 @@
       </div>
       <div id="fList">
         <section><h4>장면</h4><div id="fScenes"></div><button data-add="scene" style="margin-top:8px; padding:5px 12px; font-size:13px">+ 장면 추가</button></section>
+        <section><h4>유튜브 설명란</h4><textarea id="fDesc" rows="8" placeholder="비어 있음"></textarea></section>
         <section><h4>그 밖의 사실</h4><div class="msg" style="margin:0">장소, 등장인물, 경품, <b>영상에 없는 내용</b>처럼 시간과 상관없는 사실</div><div id="fNotes"></div><button data-add="note" style="margin-top:8px; padding:5px 12px; font-size:13px">+ 사실 추가</button></section>
         <section><h4>바로 제외할 표현</h4><div class="msg" style="margin:0">적은 단어가 <b>모두</b> 들어간 댓글을 AI 없이 바로 제외합니다. 단어는 + 로 구분하세요.</div><div id="fRules"></div><button data-add="rule" style="margin-top:8px; padding:5px 12px; font-size:13px">+ 표현 추가</button></section>
       </div>
@@ -774,8 +775,11 @@
   function factsText() {
     const v = state.video;
     return state.facts ?? preset().facts ??
-      `제목: ${v.title}\n채널: ${v.channelTitle}\n${v.publishedAt ? `게시일: ${v.publishedAt.slice(0, 10)}\n` : ""}${v.seconds ? `영상 길이: ${clock(v.seconds)}\n` : ""}${v.description.slice(0, 6000)}`;
+      `제목: ${v.title}\n채널: ${v.channelTitle}\n${v.publishedAt ? `게시일: ${v.publishedAt.slice(0, 10)}\n` : ""}${v.seconds ? `영상 길이: ${clock(v.seconds)}\n` : ""}${descBlock(v.description.slice(0, 6000))}`;
   }
+  // 설명란은 여러 줄이라도 한 덩어리로 다룬다
+  const DESC = /\[설명란\]\n?([\s\S]*?)(?:\[\/설명란\]|$)/;
+  const descBlock = (t) => (t.trim() ? `[설명란]\n${t.trim()}\n[/설명란]` : "");
   const rulesText = () => state.rules ?? preset().rules ?? "";
   const textLines = (s) => s.split("\n").map((x) => x.trim()).filter(Boolean);
 
@@ -935,7 +939,7 @@ ${data}
   function renderScreen() {
     $("screenCard").style.display = state.video ? "" : "none";
     if (!state.video) return;
-    $("factsInfo").textContent = `정답지 ${textLines(factsText()).length}줄 · 제외 표현 ${parseRules().length}개` + (state.facts === null && state.rules === null ? " (기본값)" : " (직접 수정)");
+    $("factsInfo").textContent = `정답지 ${textLines(factsText()).filter((l) => !/^\[\/?설명란\]$/.test(l)).length}줄 · 제외 표현 ${parseRules().length}개` + (state.facts === null && state.rules === null ? " (기본값)" : " (직접 수정)");
     $("aiBar").style.display = aiRun ? "" : "none";
     $("aiBtn").textContent = aiRun ? "■ 중단" : "🤖 AI 검사";
     $("aiBtn").disabled = !aiReady;
@@ -955,8 +959,18 @@ ${data}
   const toSec = (t) => t.split(":").reduce((a, b) => a * 60 + +b, 0);
   let ed = null;   // { rows: [{ kind, time, text, ai, quote, weak }], rules: [{ words, why }], mode, dirty, run }
 
+  // → { rows, desc }. 설명란 안의 타임라인은 장면으로 옮기고, 나머지는 desc 한 덩어리로 둔다
   function parseFacts(text) {
-    return textLines(text).map((l) => { const m = TIME.exec(l); return m ? { kind: "scene", time: m[1], text: m[2] } : { kind: "note", text: l }; });
+    const m = DESC.exec(text), rows = [], desc = [];
+    const scene = (l) => { const t = TIME.exec(l); return t && { kind: "scene", time: t[1], text: t[2] }; };
+    // 예전에 줄마다 나뉘어 저장된 설명란도 다시 묶는다
+    const old = new Set(m ? [] : textLines(state.video.description).map(oneLine));
+    for (const l of textLines(m ? text.replace(DESC, "\n") : text)) {
+      const sc = scene(l);
+      if (sc) rows.push(sc); else if (old.has(oneLine(l))) desc.push(l); else rows.push({ kind: "note", text: l });
+    }
+    for (const l of m ? m[1].split("\n") : []) { const sc = scene(l.trim()); if (sc) rows.push(sc); else desc.push(l.trimEnd()); }
+    return { rows, desc: desc.join("\n").replace(/\n{3,}/g, "\n\n").trim() };
   }
   const parseRuleRows = (text) => textLines(text).map((l) => { const [w, ...why] = l.split("|"); return { words: w.trim(), why: why.join("|").trim() }; });
   const oneLine = (s) => s.replace(/\s+/g, " ").trim();
@@ -964,13 +978,13 @@ ${data}
     const notes = ed.rows.filter((r) => r.kind === "note" && oneLine(r.text)).map((r) => oneLine(r.text));
     const scenes = ed.rows.filter((r) => r.kind === "scene" && oneLine(r.text));
     const timed = scenes.filter((r) => r.time).sort((a, b) => toSec(a.time) - toSec(b.time)).map((r) => `${r.time} ${oneLine(r.text)}`);
-    return [...notes, ...timed, ...scenes.filter((r) => !r.time).map((r) => oneLine(r.text))].join("\n");
+    return [...notes, descBlock(ed.desc), ...timed, ...scenes.filter((r) => !r.time).map((r) => oneLine(r.text))].filter(Boolean).join("\n");
   }
   const edRules = () => ed.rules.filter((r) => r.words.trim()).map((r) => oneLine(r.words) + (r.why.trim() ? ` | ${oneLine(r.why)}` : "")).join("\n");
 
   function openFacts() {
     if (!state.video || aiRun || fetchRun || state.spinning || anyWinners()) return;
-    ed = { rows: parseFacts(factsText()), rules: parseRuleRows(rulesText()), mode: "list", dirty: false, run: null };
+    ed = { ...parseFacts(factsText()), rules: parseRuleRows(rulesText()), mode: "list", dirty: false, run: null };
     $("fScript").value = state.script;
     $("fMsg").className = "msg"; $("fMsg").textContent = "";
     showFactsMode("list");
@@ -989,7 +1003,9 @@ ${data}
     if (ed.mode !== "text") return;
     // AI 초안 표시는 그대로인 줄에만 유지
     const old = new Map(ed.rows.map((r) => [(r.time || "") + oneLine(r.text), r]));
-    ed.rows = parseFacts($("facts").value).map((r) => old.get((r.time || "") + oneLine(r.text)) || r);
+    const p = parseFacts($("facts").value);
+    ed.desc = p.desc;
+    ed.rows = p.rows.map((r) => old.get((r.time || "") + oneLine(r.text)) || r);
     ed.rules = parseRuleRows($("rules").value);
   }
   function showFactsMode(mode) {
@@ -1021,9 +1037,10 @@ ${data}
     const list = (kind) => ed.rows.map((r, i) => (r.kind === kind ? row(r, i) : "")).join("") || '<div class="msg">아직 없습니다.</div>';
     $("fScenes").innerHTML = list("scene");
     $("fNotes").innerHTML = list("note");
+    $("fDesc").value = ed.desc;
     $("fRules").innerHTML = ed.rules.map((r, i) => `<div class="fr rule" data-r="${i}">
       <input type="text" data-f="words" value="${esc(r.words)}" placeholder="단어1 + 단어2" /><input type="text" data-f="why" value="${esc(r.why)}" placeholder="제외하는 이유" />${del}</div>`).join("");
-    $("fList").querySelectorAll("textarea").forEach(grow);
+    $("fList").querySelectorAll(".fr textarea").forEach(grow);
   }
   function updateDraftBtn() {
     $("fDraft").textContent = ed && ed.run ? "■ 중단" : "🤖 정답지 초안 만들기";
@@ -1662,11 +1679,12 @@ quote: 그렇게 쓴 근거가 되는 자막 구절을 짧게 그대로 복사.
   $("fScript").addEventListener("input", () => { ed.dirty = true; });
   $("fMode").addEventListener("click", (e) => { const b = e.target.closest("button[data-v]"); if (b && b.dataset.v !== ed.mode) showFactsMode(b.dataset.v); });
   $("fText").addEventListener("input", () => { ed.dirty = true; });
+  $("fDesc").addEventListener("input", (e) => { ed.desc = e.target.value; ed.dirty = true; });
   $("fReset").onclick = () => {
     if (!confirm("편집 중인 내용을 지우고 기본값을 불러올까요? 저장하기 전에는 반영되지 않습니다.")) return;
     const keep = [state.facts, state.rules];
     state.facts = state.rules = null;
-    ed.rows = parseFacts(factsText()); ed.rules = parseRuleRows(rulesText()); ed.dirty = true;
+    Object.assign(ed, parseFacts(factsText())); ed.rules = parseRuleRows(rulesText()); ed.dirty = true;
     [state.facts, state.rules] = keep;
     if (ed.mode === "text") { $("facts").value = edFacts(); $("rules").value = edRules(); }
     renderFactRows();
