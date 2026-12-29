@@ -148,10 +148,10 @@ def build_body(cfg, q):
             "name": "result", "strict": True, "schema": q["schema"] if vllm else strip_lengths(q["schema"])}},
     }
     if vllm:
-        body.update(temperature=attempt * 0.2, max_tokens=4000 if think else 500,
+        body.update(temperature=attempt * 0.2, max_tokens=8000 if q.get("long") else 4000 if think else 500,
                     repetition_penalty=1.1 if attempt else 1, chat_template_kwargs={"enable_thinking": think})
     elif cfg["profile"] == "legacy":
-        body["max_tokens"] = 4000
+        body["max_tokens"] = 8000 if q.get("long") else 4000
     else:
         body["max_completion_tokens"] = 16000   # 추론 토큰까지 포함한 상한
     return body
