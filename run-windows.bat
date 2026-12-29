@@ -4,9 +4,10 @@ setlocal
 set "APP=%~dp0index.html"
 set "URL=file:///%APP:\=/%"
 rem Local server enables the AI check. Without Python the page still opens as a file.
-py -3 "%~dp0server.py" --ensure >nul 2>nul && set "URL=http://127.0.0.1:8765/" && goto ready
-python "%~dp0server.py" --ensure >nul 2>nul && set "URL=http://127.0.0.1:8765/"
-:ready
+set "SRV="
+for /f "delims=" %%u in ('py -3 "%~dp0server.py" --ensure 2^>nul') do set "SRV=%%u"
+if not defined SRV for /f "delims=" %%u in ('python "%~dp0server.py" --ensure 2^>nul') do set "SRV=%%u"
+if defined SRV set "URL=%SRV%"
 set "CHROME=%ProgramFiles%\Google\Chrome\Application\chrome.exe"
 if not exist "%CHROME%" set "CHROME=%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"
 if not exist "%CHROME%" set "CHROME=%LocalAppData%\Google\Chrome\Application\chrome.exe"

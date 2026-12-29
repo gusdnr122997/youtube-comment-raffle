@@ -12,8 +12,11 @@ import json
 import os
 import random
 import re
+import socket
+import socketserver
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
@@ -298,36 +301,67 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(502, {"error": str(e), "models": e.models})
 
 
-def running():
-    """이 폴더의 앱 서버가 이미 떠 있는지"""
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def server_bind(self):
+        # 기본 구현은 PC 이름을 DNS로 조회하는데, Mac에서 수십 초 걸리는 경우가 있어 건너뛴다
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
+# 시스템 프록시 설정이 있어도 이 PC로는 직접 접속
+local = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def running(port):
+    """이 폴더의 앱 서버가 그 포트에 떠 있는지"""
     try:
-        with urllib.request.urlopen("http://127.0.0.1:%d/ai/status" % PORT, timeout=1) as r:
+        with local.open("http://127.0.0.1:%d/ai/status" % port, timeout=2) as r:
             d = json.load(r)
         return d.get("app") == "yt-raffle" and d.get("root") == ROOT
     except Exception:
         return False
 
 
+def port_free(port):
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=1):
+            return False
+    except OSError:
+        return True
+
+
 def ensure():
-    if not running():
-        opts = {"creationflags": 0x00000008 | 0x00000200} if os.name == "nt" else {"start_new_session": True}
-        subprocess.Popen([sys.executable, os.path.abspath(__file__)], stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **opts)
-        for _ in range(50):
-            time.sleep(0.1)
-            if running():
-                break
-        else:
+    """서버를 띄우고 주소를 출력. 포트를 다른 프로그램이 쓰고 있으면 다음 번호를 쓴다"""
+    ports = range(PORT, PORT + 10)
+    port = next((p for p in ports if running(p)), None)
+    if port is None:
+        port = next((p for p in ports if port_free(p)), None)
+        if port is None:
+            print("쓸 수 있는 포트가 없습니다 (%d~%d)." % (ports[0], ports[-1]), file=sys.stderr)
             return 1
-    print("http://127.0.0.1:%d/" % PORT)
+        opts = {"creationflags": 0x00000008 | 0x00000200} if os.name == "nt" else {"start_new_session": True}
+        with tempfile.TemporaryFile() as log:
+            child = subprocess.Popen([sys.executable, os.path.abspath(__file__)], stdin=subprocess.DEVNULL,
+                                     stdout=subprocess.DEVNULL, stderr=log,
+                                     env=dict(os.environ, RAFFLE_PORT=str(port)), **opts)
+            deadline = time.monotonic() + 20
+            while not running(port):
+                if child.poll() is not None or time.monotonic() > deadline:
+                    log.seek(0)
+                    lines = log.read().decode("utf-8", "replace").strip().splitlines()
+                    print("로컬 서버를 켜지 못했습니다: " + (lines[-1] if lines else "응답 없음"), file=sys.stderr)
+                    return 1
+                time.sleep(0.1)
+    print("http://127.0.0.1:%d/" % port)
     return 0
 
 
 def main():
     if "--ensure" in sys.argv:
         return ensure()
-    httpd = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
-    httpd.daemon_threads = True
+    httpd = Server(("127.0.0.1", PORT), Handler)
 
     def watchdog():
         while time.monotonic() - last_seen < IDLE_EXIT:
