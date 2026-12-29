@@ -43,6 +43,7 @@
   textarea { resize: vertical; min-height: 44px; }
   .row { display: flex; gap: 8px; align-items: center; }
   .row > * { min-width: 0; }
+  .row > button { flex: none; }
   .check { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; cursor: pointer; user-select: none; }
   .check input { accent-color: var(--accent); width: 16px; height: 16px; }
   .check small { color: var(--muted); }
@@ -1483,15 +1484,19 @@ ${data}
     const changed = !!st.ai !== aiReady;
     aiReady = !!st.ai;
     $("aiState").textContent = aiReady ? `· ${st.model}` : "· 설정 안 됨";
-    $("aiKey").placeholder = st.hasKey ? "저장됨 (바꿀 때만 입력)" : "없음";
+    savedAI = st;
     if (changed) renderScreen();
-    if (aiReady && !$("aiUrl").value) { $("aiUrl").value = st.url; $("aiModel").value = st.model; syncPreset(); }
+    if (aiReady && !$("aiUrl").value) { $("aiUrl").value = st.url; $("aiModel").value = st.model; }
+    syncPreset();
   }
+  let savedAI = {};
   const syncPreset = () => {
     const sel = $("aiPreset"), url = $("aiUrl").value.trim().replace(/\/+$/, "");
     sel.value = [...sel.options].some((o) => o.value === url) ? url : "";
+    // 키는 저장된 주소와 같을 때만 다시 쓰인다
+    $("aiKey").placeholder = savedAI.hasKey && url === savedAI.url ? "저장됨 (바꿀 때만 입력)" : "키 입력";
   };
-  $("aiPreset").onchange = () => { $("aiUrl").value = $("aiPreset").value; $("aiModel").value = ""; $("aiKey").value = ""; $("aiModels").innerHTML = ""; };
+  $("aiPreset").onchange = () => { $("aiUrl").value = $("aiPreset").value; $("aiModel").value = ""; $("aiKey").value = ""; $("aiModels").innerHTML = ""; $("aiCfgMsg").textContent = ""; syncPreset(); };
   $("aiUrl").addEventListener("input", syncPreset);
   $("aiSave").onclick = async () => {
     const msg = (text, err) => { $("aiCfgMsg").className = err ? "msg err" : "msg"; $("aiCfgMsg").textContent = text; };
